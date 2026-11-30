@@ -59,6 +59,17 @@ import {
 } from "@/hooks/useFormAutosaveDraft";
 import ImportQuotationDialog from "../../quotation/components/ImportQuotationDialog";
 import {
+  applyNestedServiceFieldChange,
+  createDefaultServicesState,
+  createEmptyAreaBlock,
+  createEmptyFloorBlock,
+  createEmptyProductRow,
+  createEmptyServiceBlock,
+  ensureServicesUids,
+  serviceBlockHasSelectedProducts,
+  verifySavedSubsIntegrity,
+} from "../../quotation/utils/quotationPendingServices";
+import {
   QuickNameDialog,
   ProductQuickAddDialog,
   ServiceQuickAddDialog,
@@ -87,34 +98,7 @@ import {
 // Helper: Group flat subs to nested Services structure (Service -> Floor -> Area -> Product)
 const groupSubsToServices = (subsList) => {
   if (!subsList || subsList.length === 0) {
-    return [
-      {
-        serviceId: "",
-        serviceName: "",
-        floors: [
-          {
-            floorId: "",
-            floorName: "",
-            areas: [
-              {
-                areaId: "",
-                areaName: "",
-                products: [
-                  {
-                    id: null,
-                    productId: "",
-                    productName: "",
-                    price: 0,
-                    quantity: 1,
-                    status: "Pending",
-                  },
-                ],
-              },
-            ],
-          },
-        ],
-      },
-    ];
+    return createDefaultServicesState();
   }
 
   // NOTE: Map() used (not {}) — plain objects auto-sort integer-like keys,
@@ -215,19 +199,21 @@ const groupSubsToServices = (subsList) => {
     });
   });
 
-  return [...serviceMap.values()].map((srv) => ({
-    serviceId: srv.serviceId,
-    serviceName: srv.serviceName,
-    floors: [...srv.floors.values()].map((f) => ({
-      floorId: f.floorId,
-      floorName: f.floorName,
-      areas: [...f.areas.values()].map((a) => ({
-        areaId: a.areaId,
-        areaName: a.areaName,
-        products: a.products,
+  return ensureServicesUids(
+    [...serviceMap.values()].map((srv) => ({
+      serviceId: srv.serviceId,
+      serviceName: srv.serviceName,
+      floors: [...srv.floors.values()].map((f) => ({
+        floorId: f.floorId,
+        floorName: f.floorName,
+        areas: [...f.areas.values()].map((a) => ({
+          areaId: a.areaId,
+          areaName: a.areaName,
+          products: a.products,
+        })),
       })),
-    })),
-  }));
+    }))
+  );
 };
 
 // Helper: Flatten nested Services structure to subs array with dual mapping and sequential sorting
@@ -317,34 +303,12 @@ const ProjectFormPage = () => {
     quotation_discount_amount: 0,
   });
 
-  const [servicesState, setServicesState] = useState([
-    {
-      serviceId: "",
-      floors: [
-        {
-          floorId: "",
-          areas: [
-            {
-              areaId: "",
-              products: [
-                {
-                  id: null,
-                  productId: "",
-                  price: 0,
-                  quantity: 1,
-                  status: "Pending",
-                },
-              ],
-            },
-          ],
-        },
-      ],
-    },
-  ]);
+  const [servicesState, setServicesState] = useState(createDefaultServicesState);
 
   const [errors, setErrors] = useState({});
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState(null);
+  const [pendingServiceSwitch, setPendingServiceSwitch] = useState(null);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [initialSnapshot, setInitialSnapshot] = useState(null);
   // Create mode: Services + Categories sab default selected rahenge
@@ -353,6 +317,11 @@ const ProjectFormPage = () => {
     services: "",
   });
   const defaultsAppliedRef = useRef(false);
+  const hydratedProjectKeyRef = useRef(null);
+
+  useEffect(() => {
+    hydratedProjectKeyRef.current = null;
+  }, [isEdit, id]);
 
   // Buyer quick-add
   const [buyerDialogOpen, setBuyerDialogOpen] = useState(false);
@@ -398,7 +367,7 @@ const ProjectFormPage = () => {
     }));
 
     if (nestedState && nestedState.length > 0) {
-      setServicesState(nestedState);
+      setServicesState(ensureServicesUids(nestedState));
     }
   };
 
@@ -454,6 +423,9 @@ const ProjectFormPage = () => {
   useEffect(() => {
     const raw = fetchedData?.data?.data || fetchedData?.data || fetchedData;
     if (isEdit && raw && (raw.id || raw.quotation_buyer_id || raw.project_buyer_id)) {
+      const hydrationKey = `edit:${raw.id ?? id}`;
+      if (hydratedProjectKeyRef.current === hydrationKey) return;
+      hydratedProjectKeyRef.current = hydrationKey;
       const data = raw;
       const storedConsultancyDesign =
         data.project_consultancy_design ?? data.quotation_consultancy_design;
@@ -520,13 +492,13 @@ const ProjectFormPage = () => {
         quotation_discount_amount: discountAmountValue,
       };
 
-      let nextServices = null;
-      if (data.subs && Array.isArray(data.subs) && data.subs.length > 0) {
-        nextServices = groupSubsToServices(data.subs);
-        setServicesState(nextServices);
-      }
+      const nextServices =
+        data.subs && Array.isArray(data.subs) && data.subs.length > 0
+          ? groupSubsToServices(data.subs)
+          : createDefaultServicesState();
+      setServicesState(nextServices);
 
-      const feeSubtotal = calculateServicesTotal(nextServices || []);
+      const feeSubtotal = calculateServicesTotal(nextServices);
       nextForm.quotation_consultancy_design_pct = deriveFeePercentage(
         nextForm.quotation_consultancy_design,
         feeSubtotal,
@@ -543,28 +515,9 @@ const ProjectFormPage = () => {
       );
 
       setFormData(nextForm);
-      const snapshotServices =
-        nextServices || [
-          {
-            serviceId: "",
-            floors: [
-              {
-                floorId: "",
-                areas: [
-                  {
-                    areaId: "",
-                    products: [
-                      { id: null, productId: "", price: 0, quantity: 1, status: "Pending" },
-                    ],
-                  },
-                ],
-              },
-            ],
-          },
-        ];
-      setInitialSnapshot(JSON.stringify({ formData: nextForm, servicesState: snapshotServices }));
+      setInitialSnapshot(JSON.stringify({ formData: nextForm, servicesState: nextServices }));
     }
-  }, [isEdit, fetchedData]);
+  }, [isEdit, id, fetchedData]);
 
   // Create mode snapshot
   useEffect(() => {
@@ -631,7 +584,7 @@ const ProjectFormPage = () => {
     requireMatchingBaseline: isEdit,
     onRestore: (draft) => {
       setFormData(draft.formData);
-      setServicesState(draft.servicesState);
+      setServicesState(ensureServicesUids(draft.servicesState));
       toast.info("Restored unsaved changes from this browser");
     },
   });
@@ -699,90 +652,60 @@ const ProjectFormPage = () => {
     }));
   };
 
-  // Line item helpers
+  // Line item helpers (immutable updates with stable _uid keys)
   const addService = () => {
-    setServicesState((prev) => [
-      ...prev,
-      {
-        serviceId: "",
-        floors: [
-          {
-            floorId: "",
-            areas: [
-              {
-                areaId: "",
-                products: [
-                  {
-                    id: null,
-                    productId: "",
-                    price: 0,
-                    quantity: 1,
-                    status: "Pending",
-                  },
-                ],
-              },
-            ],
-          },
-        ],
-      },
-    ]);
+    setServicesState((prev) => [...prev, createEmptyServiceBlock()]);
   };
 
   const addFloor = (serviceIndex) => {
-    setServicesState((prev) => {
-      const updated = [...prev];
-      updated[serviceIndex].floors.push({
-        floorId: "",
-        areas: [
-          {
-            areaId: "",
-            products: [
-              {
-                id: null,
-                productId: "",
-                price: 0,
-                quantity: 1,
-                status: "Pending",
-              },
-            ],
-          },
-        ],
-      });
-      return updated;
-    });
+    setServicesState((prev) =>
+      prev.map((srv, sIdx) =>
+        sIdx === serviceIndex
+          ? { ...srv, floors: [...srv.floors, createEmptyFloorBlock()] }
+          : srv
+      )
+    );
   };
 
   const addArea = (serviceIndex, floorIndex) => {
-    setServicesState((prev) => {
-      const updated = [...prev];
-      updated[serviceIndex].floors[floorIndex].areas.push({
-        areaId: "",
-        products: [
-          {
-            id: null,
-            productId: "",
-            price: 0,
-            quantity: 1,
-            status: "Pending",
-          },
-        ],
-      });
-      return updated;
-    });
+    setServicesState((prev) =>
+      prev.map((srv, sIdx) =>
+        sIdx === serviceIndex
+          ? {
+              ...srv,
+              floors: srv.floors.map((flr, fIdx) =>
+                fIdx === floorIndex
+                  ? { ...flr, areas: [...flr.areas, createEmptyAreaBlock()] }
+                  : flr
+              ),
+            }
+          : srv
+      )
+    );
   };
 
   const addProduct = (serviceIndex, floorIndex, areaIndex) => {
-    setServicesState((prev) => {
-      const updated = [...prev];
-      updated[serviceIndex].floors[floorIndex].areas[areaIndex].products.push({
-        id: null,
-        productId: "",
-        price: 0,
-        quantity: 1,
-        status: "Pending",
-      });
-      return updated;
-    });
+    setServicesState((prev) =>
+      prev.map((srv, sIdx) =>
+        sIdx === serviceIndex
+          ? {
+              ...srv,
+              floors: srv.floors.map((flr, fIdx) =>
+                fIdx === floorIndex
+                  ? {
+                      ...flr,
+                      areas: flr.areas.map((area, aIdx) =>
+                        aIdx === areaIndex
+                          ? { ...area, products: [...area.products, createEmptyProductRow()] }
+                          : area
+                      ),
+                    }
+                  : flr
+              ),
+            }
+          : srv
+      )
+    );
   };
 
   const removeProduct = (serviceIndex, floorIndex, areaIndex, productIndex) => {
@@ -798,14 +721,30 @@ const ProjectFormPage = () => {
       });
       setConfirmOpen(true);
     } else {
-      setServicesState((prev) => {
-        const updated = [...prev];
-        updated[serviceIndex].floors[floorIndex].areas[areaIndex].products =
-          updated[serviceIndex].floors[floorIndex].areas[
-            areaIndex
-          ].products.filter((_, i) => i !== productIndex);
-        return updated;
-      });
+      setServicesState((prev) =>
+        prev.map((srv, sIdx) =>
+          sIdx === serviceIndex
+            ? {
+                ...srv,
+                floors: srv.floors.map((flr, fIdx) =>
+                  fIdx === floorIndex
+                    ? {
+                        ...flr,
+                        areas: flr.areas.map((area, aIdx) =>
+                          aIdx === areaIndex
+                            ? {
+                                ...area,
+                                products: area.products.filter((_, i) => i !== productIndex),
+                              }
+                            : area
+                        ),
+                      }
+                    : flr
+                ),
+              }
+            : srv
+        )
+      );
     }
   };
 
@@ -824,13 +763,20 @@ const ProjectFormPage = () => {
       });
       setConfirmOpen(true);
     } else {
-      setServicesState((prev) => {
-        const updated = [...prev];
-        updated[serviceIndex].floors[floorIndex].areas = updated[
-          serviceIndex
-        ].floors[floorIndex].areas.filter((_, i) => i !== areaIndex);
-        return updated;
-      });
+      setServicesState((prev) =>
+        prev.map((srv, sIdx) =>
+          sIdx === serviceIndex
+            ? {
+                ...srv,
+                floors: srv.floors.map((flr, fIdx) =>
+                  fIdx === floorIndex
+                    ? { ...flr, areas: flr.areas.filter((_, i) => i !== areaIndex) }
+                    : flr
+                ),
+              }
+            : srv
+        )
+      );
     }
   };
 
@@ -851,13 +797,13 @@ const ProjectFormPage = () => {
       });
       setConfirmOpen(true);
     } else {
-      setServicesState((prev) => {
-        const updated = [...prev];
-        updated[serviceIndex].floors = updated[serviceIndex].floors.filter(
-          (_, i) => i !== floorIndex
-        );
-        return updated;
-      });
+      setServicesState((prev) =>
+        prev.map((srv, sIdx) =>
+          sIdx === serviceIndex
+            ? { ...srv, floors: srv.floors.filter((_, i) => i !== floorIndex) }
+            : srv
+        )
+      );
     }
   };
 
@@ -885,6 +831,19 @@ const ProjectFormPage = () => {
   };
 
   const handleConfirmDelete = async () => {
+    if (pendingServiceSwitch) {
+      const { serviceIndex, value } = pendingServiceSwitch;
+      setServicesState((prev) =>
+        applyNestedServiceFieldChange(prev, {
+          serviceIndex,
+          field: "serviceId",
+          value,
+          clearProductsOnServiceChange: true,
+        })
+      );
+      setPendingServiceSwitch(null);
+      return;
+    }
     if (!pendingDelete) return;
     const { type, ids, indices } = pendingDelete;
     try {
@@ -894,30 +853,50 @@ const ProjectFormPage = () => {
       }
 
       setServicesState((prev) => {
-        const updated = [...prev];
-        if (type === "product") {
-          const { serviceIndex, floorIndex, areaIndex, productIndex } = indices;
-          updated[serviceIndex].floors[floorIndex].areas[areaIndex].products =
-            updated[serviceIndex].floors[floorIndex].areas[
-              areaIndex
-            ].products.filter((_, i) => i !== productIndex);
-        } else if (type === "area") {
-          const { serviceIndex, floorIndex, areaIndex } = indices;
-          updated[serviceIndex].floors[floorIndex].areas =
-            updated[serviceIndex].floors[floorIndex].areas.filter((_, i) => i !== areaIndex);
-        } else if (type === "floor") {
-          const { serviceIndex, floorIndex } = indices;
-          updated[serviceIndex].floors = updated[serviceIndex].floors.filter(
-            (_, i) => i !== floorIndex
-          );
-        } else if (type === "service") {
-          const { serviceIndex } = indices;
-          return updated.filter((_, i) => i !== serviceIndex);
+        if (type === "service") {
+          return prev.filter((_, i) => i !== indices.serviceIndex);
         }
-        return updated;
+        return prev.map((srv, sIdx) => {
+          if (sIdx !== indices.serviceIndex) return srv;
+          if (type === "floor") {
+            return {
+              ...srv,
+              floors: srv.floors.filter((_, i) => i !== indices.floorIndex),
+            };
+          }
+          if (type === "area") {
+            return {
+              ...srv,
+              floors: srv.floors.map((flr, fIdx) =>
+                fIdx === indices.floorIndex
+                  ? { ...flr, areas: flr.areas.filter((_, i) => i !== indices.areaIndex) }
+                  : flr
+              ),
+            };
+          }
+          if (type === "product") {
+            return {
+              ...srv,
+              floors: srv.floors.map((flr, fIdx) =>
+                fIdx === indices.floorIndex
+                  ? {
+                      ...flr,
+                      areas: flr.areas.map((area, aIdx) =>
+                        aIdx === indices.areaIndex
+                          ? {
+                              ...area,
+                              products: area.products.filter((_, i) => i !== indices.productIndex),
+                            }
+                          : area
+                      ),
+                    }
+                  : flr
+              ),
+            };
+          }
+          return srv;
+        });
       });
-
-      refetch();
     } catch (error) {
       toast.error(error.message || "Failed to delete items");
     } finally {
@@ -934,36 +913,39 @@ const ProjectFormPage = () => {
     value,
     knownProduct = null
   ) => {
-    setServicesState((prev) => {
-      const updated = [...prev];
-      if (productIndex !== null) {
-        const product =
-          updated[serviceIndex].floors[floorIndex].areas[areaIndex].products[productIndex];
-        product[field] = value;
-
-        if (field === "productId") {
-          const matchedProd = knownProduct || findProductById(value);
-          if (matchedProd) {
-            product.price = matchedProd.product_price || 0;
-          }
-        }
-      } else if (areaIndex !== null) {
-        updated[serviceIndex].floors[floorIndex].areas[areaIndex].areaId = value;
-      } else if (floorIndex !== null) {
-        updated[serviceIndex].floors[floorIndex].floorId = value;
-      } else {
-        updated[serviceIndex].serviceId = value;
-        updated[serviceIndex].floors.forEach((flr) => {
-          flr.areas.forEach((area) => {
-            area.products.forEach((prod) => {
-              prod.productId = "";
-              prod.price = 0;
-            });
-          });
-        });
+    if (
+      productIndex === null &&
+      areaIndex === null &&
+      floorIndex === null &&
+      field === "serviceId"
+    ) {
+      const currentSrv = servicesState[serviceIndex];
+      if (
+        currentSrv &&
+        currentSrv.serviceId !== value &&
+        serviceBlockHasSelectedProducts(currentSrv)
+      ) {
+        setPendingServiceSwitch({ serviceIndex, value });
+        setConfirmOpen(true);
+        return;
       }
-      return updated;
-    });
+    }
+
+    setServicesState((prev) =>
+      applyNestedServiceFieldChange(prev, {
+        serviceIndex,
+        floorIndex,
+        areaIndex,
+        productIndex,
+        field,
+        value,
+        resolvePrice: (pid) => {
+          const matchedProd = knownProduct || findProductById(pid);
+          return matchedProd ? matchedProd.product_price || 0 : undefined;
+        },
+        clearProductsOnServiceChange: false,
+      })
+    );
   };
 
   // Error wale field par scroll + focus, taaki user ko dhoondhna na pade
@@ -1203,14 +1185,29 @@ const ProjectFormPage = () => {
     const payload = buildPayload();
     try {
       if (isEdit) {
-        await updateProjectMutation.mutateAsync({ id, data: payload });
+        const res = await updateProjectMutation.mutateAsync({ id, data: payload });
+        const integrity = verifySavedSubsIntegrity(payload.subs, res);
+        if (!integrity.ok) {
+          toast.error(
+            `Save warning: submitted ${integrity.sentCount} items, but server returned ${integrity.returnedCount}. Local draft kept safe.`
+          );
+          return false;
+        }
         clearDraft();
         toast.success("Project updated successfully");
         setInitialSnapshot(snapshotKey);
+        hydratedProjectKeyRef.current = null;
         refetch?.();
         return true;
       } else {
         const res = await createProjectMutation.mutateAsync(payload);
+        const integrity = verifySavedSubsIntegrity(payload.subs, res);
+        if (!integrity.ok) {
+          toast.error(
+            `Save warning: submitted ${integrity.sentCount} items, but server returned ${integrity.returnedCount}. Local draft kept safe.`
+          );
+          return false;
+        }
         const created = res?.data?.data || res?.data || res;
         const newId =
           created?.id?.toString() ||
@@ -2204,7 +2201,7 @@ const ProjectFormPage = () => {
             <div className="space-y-6" data-error-field="line-items">
               {servicesState.map((srv, srvIdx) => (
                 <div
-                  key={srvIdx}
+                  key={srv._uid || srvIdx}
                   className="border rounded-xl p-3 sm:p-4 bg-slate-50/50 dark:bg-slate-900/30 dark:border-slate-800 relative"
                 >
                   <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pb-4 border-b dark:border-slate-800">
@@ -2276,7 +2273,7 @@ const ProjectFormPage = () => {
                   <div className="mt-4 space-y-4 pl-0 md:pl-4">
                     {srv.floors.map((flr, flrIdx) => (
                       <div
-                        key={flrIdx}
+                        key={flr._uid || flrIdx}
                         className="border rounded-lg p-2.5 sm:p-3 bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800"
                       >
                         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pb-3 border-b dark:border-slate-800">
@@ -2354,7 +2351,7 @@ const ProjectFormPage = () => {
                         <div className="mt-3 space-y-3 pl-0 md:pl-4">
                           {flr.areas.map((area, areaIdx) => (
                             <div
-                              key={areaIdx}
+                              key={area._uid || areaIdx}
                               className="border rounded-md p-2 sm:p-3 bg-slate-50/70 dark:bg-slate-900/60 dark:border-slate-800/80"
                             >
                               <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pb-2 border-b dark:border-slate-800">
@@ -2440,7 +2437,7 @@ const ProjectFormPage = () => {
 
                                   return (
                                     <div
-                                      key={prodIdx}
+                                      key={prod._uid || prodIdx}
                                       className="p-2 bg-white dark:bg-slate-900 rounded border border-slate-200 dark:border-slate-800 space-y-2"
                                     >
                                       <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
@@ -3048,11 +3045,19 @@ const ProjectFormPage = () => {
       />
       <ConfirmDialog
         isOpen={confirmOpen}
-        onClose={() => setConfirmOpen(false)}
+        onClose={() => {
+          setConfirmOpen(false);
+          setPendingDelete(null);
+          setPendingServiceSwitch(null);
+        }}
         onConfirm={handleConfirmDelete}
-        title="Delete Line Item"
-        description="Are you sure you want to delete this line item?"
-        confirmText="Delete"
+        title={pendingServiceSwitch ? "Change Service?" : "Delete Line Item"}
+        description={
+          pendingServiceSwitch
+            ? "Changing the Service for this block will clear its currently selected products. Do you want to continue?"
+            : "Are you sure you want to delete this line item?"
+        }
+        confirmText={pendingServiceSwitch ? "Change Service" : "Delete"}
       />
       <ImportQuotationDialog
         isOpen={importDialogOpen}

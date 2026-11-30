@@ -377,7 +377,7 @@ export default function ImportQuotationDialog({
 
     if (parsedResult.summary.unmatchedProductsCount > 0) {
       toast.warning(
-        `Imported ${parsedResult.summary.totalItems} items. Note: ${parsedResult.summary.unmatchedProductsCount} product(s) could not be matched automatically and require product selection in the dropdown.`
+        `Imported ${parsedResult.summary.totalItems} items. ${parsedResult.summary.unmatchedProductsCount} unmatched product(s) MUST be selected from the dropdown before saving.`
       );
     } else {
       toast.success(`Successfully imported all ${parsedResult.summary.totalItems} line items!`);
@@ -467,7 +467,7 @@ export default function ImportQuotationDialog({
                 <div className="bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/30 p-3 rounded-lg flex items-center gap-2 text-xs text-amber-800 dark:text-amber-300">
                   <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
                   <span>
-                    <strong>{parsedResult.summary.unmatchedProductsCount} product(s)</strong> could not be automatically matched with the database. They will be created with an empty selection so you can select the product from the dropdown.
+                    <strong>{parsedResult.summary.unmatchedProductsCount} product(s)</strong> could not be automatically matched with the database. You will need to select them in the form dropdowns before saving (saving is blocked until all imported rows are matched).
                   </span>
                 </div>
               )}
@@ -500,14 +500,14 @@ export default function ImportQuotationDialog({
                           {row.matchedFloor ? (
                             <span className="text-emerald-700 dark:text-emerald-400">{row.matchedFloor.property_floor || row.matchedFloor.floor_name}</span>
                           ) : (
-                            <span className="text-slate-500">{row.rawFloor || "-"}</span>
+                            <span className="text-amber-600 dark:text-amber-400">{row.rawFloor || "-"} (Default Floor)</span>
                           )}
                         </TableCell>
                         <TableCell>
                           {row.matchedArea ? (
                             <span className="text-emerald-700 dark:text-emerald-400">{row.matchedArea.property_area || row.matchedArea.area_name}</span>
                           ) : (
-                            <span className="text-slate-500">{row.rawArea || "-"}</span>
+                            <span className="text-amber-600 dark:text-amber-400">{row.rawArea || "-"} (Default Area)</span>
                           )}
                         </TableCell>
                         <TableCell>

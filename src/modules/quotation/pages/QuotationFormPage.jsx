@@ -44,7 +44,14 @@ import {
 } from "@/hooks/useFormAutosaveDraft";
 import ImportQuotationDialog from "../components/ImportQuotationDialog";
 import {
+  applyNestedServiceFieldChange,
   clearPendingServiceBlocks,
+  createDefaultServicesState,
+  createEmptyAreaBlock,
+  createEmptyFloorBlock,
+  createEmptyProductRow,
+  createEmptyServiceBlock,
+  ensureServicesUids,
   hasAnyServiceData,
   hasIncompleteServicesEntries,
   loadPendingServiceBlocks,
@@ -52,6 +59,8 @@ import {
   quotationPendingKey,
   sanitizeServicesState,
   savePendingServiceBlocks,
+  serviceBlockHasSelectedProducts,
+  verifySavedSubsIntegrity,
 } from "../utils/quotationPendingServices";
 import { QuickNameDialog, ProductQuickAddDialog, ServiceQuickAddDialog } from "../components/MasterQuickAddDialogs";
 import { useCreateBuyerMutation } from "../../buyer/hooks/useBuyer";
@@ -83,30 +92,7 @@ import {
 // Helper: Group flat subs to nested Services structure (Service -> Floor -> Area -> Product)
 const groupSubsToServices = (subsList) => {
   if (!subsList || subsList.length === 0) {
-    return [
-      {
-        serviceId: "",
-        floors: [
-          {
-            floorId: "",
-            areas: [
-              {
-                areaId: "",
-                products: [
-                  {
-                    id: null,
-                    productId: "",
-                    price: 0,
-                    quantity: 1,
-                    status: "Pending",
-                  },
-                ],
-              },
-            ],
-          },
-        ],
-      },
-    ];
+    return createDefaultServicesState();
   }
 
   // NOTE: Map() used (not {}) — plain objects auto-sort integer-like keys
@@ -186,16 +172,18 @@ const groupSubsToServices = (subsList) => {
     });
   });
 
-  return [...serviceMap.values()].map((srv) => ({
-    serviceId: srv.serviceId,
-    floors: [...srv.floors.values()].map((f) => ({
-      floorId: f.floorId,
-      areas: [...f.areas.values()].map((a) => ({
-        areaId: a.areaId,
-        products: a.products,
+  return ensureServicesUids(
+    [...serviceMap.values()].map((srv) => ({
+      serviceId: srv.serviceId,
+      floors: [...srv.floors.values()].map((f) => ({
+        floorId: f.floorId,
+        areas: [...f.areas.values()].map((a) => ({
+          areaId: a.areaId,
+          products: a.products,
+        })),
       })),
-    })),
-  }));
+    }))
+  );
 };
 
 // Helper: Flatten nested Services structure to subs array
@@ -279,41 +267,23 @@ const QuotationFormPage = () => {
     quotation_discount_amount: 0,
   });
 
-  const [servicesState, setServicesState] = useState([
-    {
-      serviceId: "",
-      floors: [
-        {
-          floorId: "",
-          areas: [
-            {
-              areaId: "",
-              products: [
-                {
-                  id: null,
-                  productId: "",
-                  price: 0,
-                  quantity: 1,
-                  status: "Pending",
-                  notes: "",
-                },
-              ],
-            },
-          ],
-        },
-      ],
-    },
-  ]);
+  const [servicesState, setServicesState] = useState(createDefaultServicesState);
 
   const [errors, setErrors] = useState({});
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState(null);
+  const [pendingServiceSwitch, setPendingServiceSwitch] = useState(null);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   // Unsaved-changes guard: pristine snapshot vs current form
   const [initialSnapshot, setInitialSnapshot] = useState(() =>
     JSON.stringify({ formData, servicesState })
   );
   const defaultsAppliedRef = useRef(false);
+  const hydratedQuotationKeyRef = useRef(null);
+
+  useEffect(() => {
+    hydratedQuotationKeyRef.current = null;
+  }, [isEdit, id]);
 
   // Buyer quick-add (single reusable SelectWithAdd + inline dialog)
   const [buyerDialogOpen, setBuyerDialogOpen] = useState(false);
@@ -359,7 +329,7 @@ const QuotationFormPage = () => {
     }));
 
     if (nestedState && nestedState.length > 0) {
-      setServicesState(nestedState);
+      setServicesState(ensureServicesUids(nestedState));
     }
   };
 
@@ -427,6 +397,10 @@ const QuotationFormPage = () => {
   useEffect(() => {
     if (isEdit && fetchedData?.data) {
       const data = fetchedData.data;
+      const hydrationKey = `edit:${data.id ?? id}`;
+      if (hydratedQuotationKeyRef.current === hydrationKey) return;
+      hydratedQuotationKeyRef.current = hydrationKey;
+
       const storedConsultancyDesign = data.quotation_consultancy_design;
       const hasStoredConsultancyDesign =
         storedConsultancyDesign !== null &&
@@ -481,9 +455,11 @@ const QuotationFormPage = () => {
         quotationPendingKey(data.id ?? id)
       );
       if (pendingServices?.length) {
-        nextServices = mergePendingServiceBlocks(
-          nextServices || groupSubsToServices([]),
-          pendingServices
+        nextServices = ensureServicesUids(
+          mergePendingServiceBlocks(
+            nextServices || groupSubsToServices([]),
+            pendingServices
+          )
         );
         const pendingIds = pendingServices
           .map((srv) => srv.serviceId)
@@ -497,7 +473,8 @@ const QuotationFormPage = () => {
           ].join(",");
         }
       }
-      const feeSubtotal = calculateServicesTotal(nextServices || []);
+      const finalServices = nextServices || createDefaultServicesState();
+      const feeSubtotal = calculateServicesTotal(finalServices);
       nextForm.quotation_consultancy_design_pct = deriveFeePercentage(
         nextForm.quotation_consultancy_design,
         feeSubtotal,
@@ -514,31 +491,11 @@ const QuotationFormPage = () => {
       );
 
       setFormData(nextForm);
-      if (nextServices) setServicesState(nextServices);
+      setServicesState(finalServices);
       // pristine snapshot taaki bina change ke bahar jane par popup na aaye
-      const snapshotServices =
-        nextServices ||
-        [
-          {
-            serviceId: "",
-            floors: [
-              {
-                floorId: "",
-                areas: [
-                  {
-                    areaId: "",
-                    products: [
-                      { id: null, productId: "", price: 0, quantity: 1, status: "Pending" },
-                    ],
-                  },
-                ],
-              },
-            ],
-          },
-        ];
-      setInitialSnapshot(JSON.stringify({ formData: nextForm, servicesState: snapshotServices }));
+      setInitialSnapshot(JSON.stringify({ formData: nextForm, servicesState: finalServices }));
     }
-  }, [isEdit, fetchedData]);
+  }, [isEdit, id, fetchedData]);
 
   const snapshotKey = useMemo(
     () => JSON.stringify({ formData, servicesState }),
@@ -582,7 +539,7 @@ const QuotationFormPage = () => {
     requireMatchingBaseline: isEdit,
     onRestore: (draft) => {
       setFormData(draft.formData);
-      setServicesState(draft.servicesState);
+      setServicesState(ensureServicesUids(draft.servicesState));
       toast.info("Restored unsaved changes from this browser");
     },
   });
@@ -656,96 +613,60 @@ const QuotationFormPage = () => {
     }));
   };
 
-  // Nested State Actions
+  // Nested State Actions (immutable updates with stable _uid keys)
   const addService = () => {
-    setServicesState((prev) => [
-      ...prev,
-      {
-        serviceId: "",
-        floors: [
-          {
-            floorId: "",
-            areas: [
-              {
-                areaId: "",
-                products: [
-                  {
-                    id: null,
-                    productId: "",
-                    price: 0,
-                    quantity: 1,
-                    status: "Pending",
-                    notes: "",
-                  },
-                ],
-              },
-            ],
-          },
-        ],
-      },
-    ]);
+    setServicesState((prev) => [...prev, createEmptyServiceBlock()]);
   };
 
   const addFloor = (serviceIndex) => {
-    setServicesState((prev) => {
-      const updated = [...prev];
-      updated[serviceIndex].floors.push({
-        floorId: "",
-        areas: [
-          {
-            areaId: "",
-            products: [
-              {
-                id: null,
-                productId: "",
-                price: 0,
-                quantity: 1,
-                status: "Pending",
-                notes: "",
-              },
-            ],
-          },
-        ],
-      });
-      return updated;
-    });
+    setServicesState((prev) =>
+      prev.map((srv, sIdx) =>
+        sIdx === serviceIndex
+          ? { ...srv, floors: [...srv.floors, createEmptyFloorBlock()] }
+          : srv
+      )
+    );
   };
 
   const addArea = (serviceIndex, floorIndex) => {
-    setServicesState((prev) => {
-      const updated = [...prev];
-      updated[serviceIndex].floors[floorIndex].areas.push({
-        areaId: "",
-        products: [
-          {
-            id: null,
-            productId: "",
-            price: 0,
-            quantity: 1,
-            status: "Pending",
-            notes: "",
-          },
-        ],
-      });
-      return updated;
-    });
+    setServicesState((prev) =>
+      prev.map((srv, sIdx) =>
+        sIdx === serviceIndex
+          ? {
+              ...srv,
+              floors: srv.floors.map((flr, fIdx) =>
+                fIdx === floorIndex
+                  ? { ...flr, areas: [...flr.areas, createEmptyAreaBlock()] }
+                  : flr
+              ),
+            }
+          : srv
+      )
+    );
   };
 
-
-
   const addProduct = (serviceIndex, floorIndex, areaIndex) => {
-    setServicesState((prev) => {
-      const updated = [...prev];
-      updated[serviceIndex].floors[floorIndex].areas[areaIndex].products.push({
-        id: null,
-        productId: "",
-        price: 0,
-        quantity: 1,
-        status: "Pending",
-        notes: "",
-      });
-      return updated;
-    });
+    setServicesState((prev) =>
+      prev.map((srv, sIdx) =>
+        sIdx === serviceIndex
+          ? {
+              ...srv,
+              floors: srv.floors.map((flr, fIdx) =>
+                fIdx === floorIndex
+                  ? {
+                      ...flr,
+                      areas: flr.areas.map((area, aIdx) =>
+                        aIdx === areaIndex
+                          ? { ...area, products: [...area.products, createEmptyProductRow()] }
+                          : area
+                      ),
+                    }
+                  : flr
+              ),
+            }
+          : srv
+      )
+    );
   };
 
   const removeProduct = (
@@ -763,14 +684,30 @@ const QuotationFormPage = () => {
       });
       setConfirmOpen(true);
     } else {
-      setServicesState((prev) => {
-        const updated = [...prev];
-        updated[serviceIndex].floors[floorIndex].areas[areaIndex].products =
-          updated[serviceIndex].floors[floorIndex].areas[
-            areaIndex
-          ].products.filter((_, i) => i !== productIndex);
-        return updated;
-      });
+      setServicesState((prev) =>
+        prev.map((srv, sIdx) =>
+          sIdx === serviceIndex
+            ? {
+                ...srv,
+                floors: srv.floors.map((flr, fIdx) =>
+                  fIdx === floorIndex
+                    ? {
+                        ...flr,
+                        areas: flr.areas.map((area, aIdx) =>
+                          aIdx === areaIndex
+                            ? {
+                                ...area,
+                                products: area.products.filter((_, i) => i !== productIndex),
+                              }
+                            : area
+                        ),
+                      }
+                    : flr
+                ),
+              }
+            : srv
+        )
+      );
     }
   };
 
@@ -786,12 +723,20 @@ const QuotationFormPage = () => {
       });
       setConfirmOpen(true);
     } else {
-      setServicesState((prev) => {
-        const updated = [...prev];
-        updated[serviceIndex].floors[floorIndex].areas =
-          updated[serviceIndex].floors[floorIndex].areas.filter((_, i) => i !== areaIndex);
-        return updated;
-      });
+      setServicesState((prev) =>
+        prev.map((srv, sIdx) =>
+          sIdx === serviceIndex
+            ? {
+                ...srv,
+                floors: srv.floors.map((flr, fIdx) =>
+                  fIdx === floorIndex
+                    ? { ...flr, areas: flr.areas.filter((_, i) => i !== areaIndex) }
+                    : flr
+                ),
+              }
+            : srv
+        )
+      );
     }
   };
 
@@ -812,12 +757,13 @@ const QuotationFormPage = () => {
       });
       setConfirmOpen(true);
     } else {
-      setServicesState((prev) => {
-        const updated = [...prev];
-        updated[serviceIndex].floors =
-          updated[serviceIndex].floors.filter((_, i) => i !== floorIndex);
-        return updated;
-      });
+      setServicesState((prev) =>
+        prev.map((srv, sIdx) =>
+          sIdx === serviceIndex
+            ? { ...srv, floors: srv.floors.filter((_, i) => i !== floorIndex) }
+            : srv
+        )
+      );
     }
   };
 
@@ -845,6 +791,19 @@ const QuotationFormPage = () => {
   };
 
   const handleConfirmDelete = async () => {
+    if (pendingServiceSwitch) {
+      const { serviceIndex, value } = pendingServiceSwitch;
+      setServicesState((prev) =>
+        applyNestedServiceFieldChange(prev, {
+          serviceIndex,
+          field: "serviceId",
+          value,
+          clearProductsOnServiceChange: true,
+        })
+      );
+      setPendingServiceSwitch(null);
+      return;
+    }
     if (!pendingDelete) return;
     const { type, ids, indices } = pendingDelete;
     try {
@@ -854,29 +813,50 @@ const QuotationFormPage = () => {
       }
 
       setServicesState((prev) => {
-        const updated = [...prev];
-        if (type === "product") {
-          const { serviceIndex, floorIndex, areaIndex, productIndex } = indices;
-          updated[serviceIndex].floors[floorIndex].areas[areaIndex].products =
-            updated[serviceIndex].floors[floorIndex].areas[
-              areaIndex
-            ].products.filter((_, i) => i !== productIndex);
-        } else if (type === "area") {
-          const { serviceIndex, floorIndex, areaIndex } = indices;
-          updated[serviceIndex].floors[floorIndex].areas =
-            updated[serviceIndex].floors[floorIndex].areas.filter((_, i) => i !== areaIndex);
-        } else if (type === "floor") {
-          const { serviceIndex, floorIndex } = indices;
-          updated[serviceIndex].floors =
-            updated[serviceIndex].floors.filter((_, i) => i !== floorIndex);
-        } else if (type === "service") {
-          const { serviceIndex } = indices;
-          return updated.filter((_, i) => i !== serviceIndex);
+        if (type === "service") {
+          return prev.filter((_, i) => i !== indices.serviceIndex);
         }
-        return updated;
+        return prev.map((srv, sIdx) => {
+          if (sIdx !== indices.serviceIndex) return srv;
+          if (type === "floor") {
+            return {
+              ...srv,
+              floors: srv.floors.filter((_, i) => i !== indices.floorIndex),
+            };
+          }
+          if (type === "area") {
+            return {
+              ...srv,
+              floors: srv.floors.map((flr, fIdx) =>
+                fIdx === indices.floorIndex
+                  ? { ...flr, areas: flr.areas.filter((_, i) => i !== indices.areaIndex) }
+                  : flr
+              ),
+            };
+          }
+          if (type === "product") {
+            return {
+              ...srv,
+              floors: srv.floors.map((flr, fIdx) =>
+                fIdx === indices.floorIndex
+                  ? {
+                      ...flr,
+                      areas: flr.areas.map((area, aIdx) =>
+                        aIdx === indices.areaIndex
+                          ? {
+                              ...area,
+                              products: area.products.filter((_, i) => i !== indices.productIndex),
+                            }
+                          : area
+                      ),
+                    }
+                  : flr
+              ),
+            };
+          }
+          return srv;
+        });
       });
-
-      refetch();
     } catch (error) {
       toast.error(error.message || "Failed to delete items");
     } finally {
@@ -893,46 +873,40 @@ const QuotationFormPage = () => {
     value,
     knownProduct = null,
   ) => {
-    setServicesState((prev) => {
-      const updated = [...prev];
-      if (productIndex !== null) {
-        // Product change
-        const product =
-          updated[serviceIndex].floors[floorIndex].areas[areaIndex].products[
-            productIndex
-          ];
-        product[field] = value;
-
-        if (field === "productId") {
-          // knownProduct = quick-add wala fresh object (stale list bypass);
-          // warna current lists me lookup.
-          const matchedProd = knownProduct || findProductById(value);
-          if (matchedProd) {
-            product.price = matchedProd.product_price || 0;
-          }
-        }
-      } else if (areaIndex !== null) {
-        // Area change
-        updated[serviceIndex].floors[floorIndex].areas[areaIndex].areaId =
-          value;
-      } else if (floorIndex !== null) {
-        // Floor change
-        updated[serviceIndex].floors[floorIndex].floorId = value;
-      } else {
-        // Service change
-        updated[serviceIndex].serviceId = value;
-        // Reset products under this service block if service changes
-        updated[serviceIndex].floors.forEach((flr) => {
-          flr.areas.forEach((area) => {
-            area.products.forEach((prod) => {
-              prod.productId = "";
-              prod.price = 0;
-            });
-          });
-        });
+    // Guard against silently wiping selected products if Service dropdown is changed accidentally.
+    if (
+      productIndex === null &&
+      areaIndex === null &&
+      floorIndex === null &&
+      field === "serviceId"
+    ) {
+      const currentSrv = servicesState[serviceIndex];
+      if (
+        currentSrv &&
+        currentSrv.serviceId !== value &&
+        serviceBlockHasSelectedProducts(currentSrv)
+      ) {
+        setPendingServiceSwitch({ serviceIndex, value });
+        setConfirmOpen(true);
+        return;
       }
-      return updated;
-    });
+    }
+
+    setServicesState((prev) =>
+      applyNestedServiceFieldChange(prev, {
+        serviceIndex,
+        floorIndex,
+        areaIndex,
+        productIndex,
+        field,
+        value,
+        resolvePrice: (pid) => {
+          const matchedProd = knownProduct || findProductById(pid);
+          return matchedProd ? matchedProd.product_price || 0 : undefined;
+        },
+        clearProductsOnServiceChange: false,
+      })
+    );
   };
 
   // Error wale field par scroll + focus, taaki user ko dhoondhna na pade
@@ -1202,7 +1176,14 @@ const QuotationFormPage = () => {
 
     try {
       if (isEdit) {
-        await updateQuotationMutation.mutateAsync({ id, data: payload });
+        const res = await updateQuotationMutation.mutateAsync({ id, data: payload });
+        const integrity = verifySavedSubsIntegrity(payload.subs, res);
+        if (!integrity.ok) {
+          toast.error(
+            `Save warning: submitted ${integrity.sentCount} items, but server returned ${integrity.returnedCount}. Local draft kept safe.`
+          );
+          return false;
+        }
         if (formData.quotation_finish_work_date) {
           await updateQuotationFinishWorkDateMutation.mutateAsync({
             id,
@@ -1214,10 +1195,20 @@ const QuotationFormPage = () => {
         notifySkipped();
         persistPendingState(id);
         setInitialSnapshot(snapshotKey);
-        refetch?.();
+        if (!allowPartial) {
+          hydratedQuotationKeyRef.current = null;
+          refetch?.();
+        }
         return true;
       } else {
         const res = await createQuotationMutation.mutateAsync(payload);
+        const integrity = verifySavedSubsIntegrity(payload.subs, res);
+        if (!integrity.ok) {
+          toast.error(
+            `Save warning: submitted ${integrity.sentCount} items, but server returned ${integrity.returnedCount}. Local draft kept safe.`
+          );
+          return false;
+        }
         const created = res?.data?.data || res?.data || res;
         const newId =
           created?.id?.toString() ||
@@ -1252,14 +1243,26 @@ const QuotationFormPage = () => {
     onDiscard: () => clearDraft(),
   });
 
-  // Save ke baad hamesha previous screen (quotation list) par wapas jao.
+  // Manual Save enforces strict validation so incomplete rows/areas/floors are never silently dropped.
   const handleSubmit = async (e) => {
     e.preventDefault();
-    // Manual Save bhi Save & Leave jaisa lenient hai: complete items save,
-    // incomplete entries warning ke saath chhod do (pending draft me rehti hai).
-    const result = await saveWithoutNavigate({ allowPartial: true });
+    const result = await saveWithoutNavigate({ allowPartial: false });
     if (!result) return;
     navigate("/quotation-list", { replace: true });
+  };
+
+  const [isSavingContinue, setIsSavingContinue] = useState(false);
+  const handleSaveAndContinue = async () => {
+    setIsSavingContinue(true);
+    try {
+      const result = await saveWithoutNavigate({ allowPartial: false });
+      if (!result) return;
+      if (!isEdit && typeof result === "string") {
+        navigate(`/quotation-list/edit/${result}`, { replace: true });
+      }
+    } finally {
+      setIsSavingContinue(false);
+    }
   };
 
   // Edit mode: same quotation ko naye quotation ke roop me, aaj ki date ke saath save karo.
@@ -2251,7 +2254,7 @@ const QuotationFormPage = () => {
               <div className="space-y-8">
                 {servicesState.map((srv, serviceIndex) => (
                   <div
-                    key={serviceIndex}
+                    key={srv._uid || serviceIndex}
                     className="p-3 sm:p-5 border dark:border-slate-800 rounded-xl bg-slate-50/50 dark:bg-slate-950/20 shadow-sm space-y-4"
                   >
                     {/* Service Header */}
@@ -2325,7 +2328,7 @@ const QuotationFormPage = () => {
                       <div className="relative pl-3.5 sm:pl-6 border-l-2 border-slate-200 dark:border-slate-800 space-y-4 sm:space-y-6">
                         {srv.floors.map((floor, floorIndex) => (
                           <div
-                            key={floorIndex}
+                            key={floor._uid || floorIndex}
                             id={`quotation-floor-${serviceIndex}-${floorIndex}`}
                             className="relative space-y-4 scroll-mt-20 transition-all duration-300"
                           >
@@ -2413,7 +2416,7 @@ const QuotationFormPage = () => {
                             <div className="relative pl-3.5 sm:pl-6 border-l-2 border-dashed border-slate-200 dark:border-slate-800 space-y-4 sm:space-y-6">
                               {floor.areas.map((area, areaIndex) => (
                                 <div
-                                  key={areaIndex}
+                                  key={area._uid || areaIndex}
                                   id={`quotation-area-${serviceIndex}-${floorIndex}-${areaIndex}`}
                                   className="relative space-y-3 pt-1 scroll-mt-20 transition-all duration-300"
                                 >
@@ -2506,7 +2509,7 @@ const QuotationFormPage = () => {
 
                                     return (
                                       <div
-                                        key={prodIndex}
+                                        key={prod._uid || prodIndex}
                                         className="grid grid-cols-1 md:grid-cols-6 gap-2 md:gap-3 items-center border-b dark:border-slate-800/60 pb-2 mb-2 last:border-0 last:pb-0 last:mb-0"
                                       >
                                         {/* Product select */}
@@ -3156,7 +3159,7 @@ const QuotationFormPage = () => {
             type="button"
             variant="outline"
             onClick={() => requestNavigate("/quotation-list")}
-            disabled={isSubmitting}
+            disabled={isSubmitting || isSavingContinue}
           >
             Cancel
           </Button>
@@ -3165,7 +3168,7 @@ const QuotationFormPage = () => {
               type="button"
               variant="outline"
               onClick={handleSaveAsNew}
-              disabled={isSubmitting || isSavingNew}
+              disabled={isSubmitting || isSavingNew || isSavingContinue}
               title="Keep current quotation as-is, save a copy as new quotation with today's date"
             >
               {isSavingNew ? (
@@ -3179,8 +3182,23 @@ const QuotationFormPage = () => {
               )}
             </Button>
           )}
-          <Button type="submit" disabled={isSubmitting || hasFinishWorkDate}>
-            {isSubmitting && !isSavingNew ? (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handleSaveAndContinue}
+            disabled={isSubmitting || isSavingNew || isSavingContinue || hasFinishWorkDate}
+            title={isEdit ? "Save changes and stay on this page" : "Save quotation and continue in edit mode"}
+          >
+            {isSavingContinue ? (
+              <>
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Saving...
+              </>
+            ) : (
+              isEdit ? "Save & Stay" : "Save & Edit"
+            )}
+          </Button>
+          <Button type="submit" disabled={isSubmitting || isSavingContinue || hasFinishWorkDate}>
+            {isSubmitting && !isSavingNew && !isSavingContinue ? (
               <>
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Saving...
               </>
@@ -3201,11 +3219,19 @@ const QuotationFormPage = () => {
       />
       <ConfirmDialog
         isOpen={confirmOpen}
-        onClose={() => setConfirmOpen(false)}
+        onClose={() => {
+          setConfirmOpen(false);
+          setPendingDelete(null);
+          setPendingServiceSwitch(null);
+        }}
         onConfirm={handleConfirmDelete}
-        title="Delete Line Item"
-        description="Are you sure you want to delete this line item?"
-        confirmText="Delete"
+        title={pendingServiceSwitch ? "Change Service?" : "Delete Line Item"}
+        description={
+          pendingServiceSwitch
+            ? "Changing the Service for this block will clear its currently selected products. Do you want to continue?"
+            : "Are you sure you want to delete this line item?"
+        }
+        confirmText={pendingServiceSwitch ? "Change Service" : "Delete"}
       />
       <ImportQuotationDialog
         isOpen={importDialogOpen}
