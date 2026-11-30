@@ -109,7 +109,12 @@ const QuotationListPage = () => {
     setPage(1);
   };
 
-  const { data: buyersData, isLoading: buyersLoading } = useActiveBuyersQuery();
+  const { data: buyersData, isLoading: buyersLoading, isError: buyersError } =
+    useActiveBuyersQuery();
+
+  if (buyersError) {
+    console.error("Failed to load active buyers:", buyersError);
+  }
   const buyers = Array.isArray(buyersData?.data)
     ? buyersData.data
     : Array.isArray(buyersData)
@@ -142,7 +147,8 @@ const QuotationListPage = () => {
   // For "Others" and "All", fetch "all" from API so client-side filter catches them.
   const apiStatusParam =
     statusFilter === "Others" || statusFilter === "all" ? "all" : statusFilter;
-  const { data: responseData, isLoading, isFetching, isError, refetch } = useQuotationsQuery(page, searchTerm, apiStatusParam, yearFilter);
+  const apiSearch = selectedBuyer ? selectedBuyer : searchTerm;
+  const { data: responseData, isLoading, isFetching, isError, refetch } = useQuotationsQuery(page, apiSearch, apiStatusParam, yearFilter);
   const updateValidateDateMutation = useUpdateQuotationValidateDateMutation();
   const updateStatusMutation = useUpdateQuotationStatusMutation();
 
@@ -298,15 +304,6 @@ const QuotationListPage = () => {
       new Date(b.created_at || b.created_at_rev || 0).getTime() -
       new Date(a.created_at || a.created_at_rev || 0).getTime()
   );
-
-  const filteredQuotationList = useMemo(() => {
-    if (!selectedBuyer) return quotationList;
-    const target = selectedBuyer.trim().toLowerCase();
-    return quotationList.filter((item) => {
-      const name = String(item.buyer_name || "").trim().toLowerCase();
-      return name === target;
-    });
-  }, [quotationList, selectedBuyer]);
 
   const formatDate = (value) =>
     value ? moment(value).format("DD-MM-YYYY") : "-";
@@ -694,7 +691,7 @@ const QuotationListPage = () => {
             </Select>
           </div>
         }
-        data={filteredQuotationList}
+        data={quotationList}
         columns={columns}
         searchPlaceholder="Search Quotations..."
         pageSize={50}
@@ -707,10 +704,10 @@ const QuotationListPage = () => {
           onClick: () => navigate("/quotation-list/create"),
           label: "Add Quotation",
         }}
-        backendPagination={selectedBuyer ? false : true}
+        backendPagination={true}
         page={paginationData?.current_page || 1}
         totalPages={paginationData?.last_page || 1}
-        totalRecords={selectedBuyer ? filteredQuotationList.length : (paginationData?.total || 0)}
+        totalRecords={paginationData?.total || 0}
         onPageChange={setPage}
       />
 
