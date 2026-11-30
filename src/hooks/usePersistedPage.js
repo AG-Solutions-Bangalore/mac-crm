@@ -21,6 +21,11 @@ const writePage = (pathname, page) => {
   }
 };
 
+export const resetPersistedPage = (pathname) => {
+  if (!pathname) return;
+  writePage(pathname, 1);
+};
+
 export function usePersistedPage(initialPage = 1) {
   const { pathname } = useLocation();
 

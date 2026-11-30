@@ -38,6 +38,7 @@ import ConfirmDialog from "@/components/common/confirm-dialog";
 import UnsavedChangesDialog from "@/components/common/unsaved-changes-dialog";
 import AutosaveHint from "@/components/common/autosave-hint";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
+import { resetPersistedPage } from "@/hooks/usePersistedPage";
 import {
   formAutosaveKey,
   useFormAutosaveDraft,
@@ -1248,6 +1249,7 @@ const QuotationFormPage = () => {
     e.preventDefault();
     const result = await saveWithoutNavigate({ allowPartial: false });
     if (!result) return;
+    if (!isEdit) resetPersistedPage("/quotation-list");
     navigate("/quotation-list", { replace: true });
   };
 

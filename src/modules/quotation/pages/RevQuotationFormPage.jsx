@@ -39,6 +39,7 @@ import ConfirmDialog from "@/components/common/confirm-dialog";
 import UnsavedChangesDialog from "@/components/common/unsaved-changes-dialog";
 import AutosaveHint from "@/components/common/autosave-hint";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
+import { resetPersistedPage } from "@/hooks/usePersistedPage";
 import {
   formAutosaveKey,
   useFormAutosaveDraft,
@@ -1702,12 +1703,11 @@ const RevQuotationFormPage = () => {
     const result = await saveRevWithoutNavigate({ allowPartial: false });
     if (!result) return;
     const destinationParentId = parentId || formData.quotation_id;
-    navigate(
-      destinationParentId
-        ? `/quotation-list/revised/${destinationParentId}`
-        : "/quotation-list",
-      { replace: true }
-    );
+    const destinationPath = destinationParentId
+      ? `/quotation-list/revised/${destinationParentId}`
+      : "/quotation-list";
+    if (!isEdit) resetPersistedPage(destinationPath);
+    navigate(destinationPath, { replace: true });
   };
 
   const [isSavingContinue, setIsSavingContinue] = useState(false);

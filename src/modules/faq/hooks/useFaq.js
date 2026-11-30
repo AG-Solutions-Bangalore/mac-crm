@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { invalidateQueryKeys } from "@/lib/query-client";
 import { faqApi } from "../api/faqApi";
 
 export function useFaqsQuery() {
@@ -12,10 +13,11 @@ export function useFaqsQuery() {
 }
 
 export function useFaqQuery(id, enabled = true) {
+  const normalizedId = id?.toString() || "";
   return useQuery({
-    queryKey: ["faq", id],
+    queryKey: ["faq", normalizedId],
     queryFn: () => faqApi.getFaqById(id),
-    enabled: !!id && enabled,
+    enabled: !!normalizedId && enabled,
     staleTime: 1000 * 60 * 5,
     refetchOnWindowFocus: false,
     retry: 1,
@@ -26,9 +28,7 @@ export function useCreateFaqMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: faqApi.createFaq,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["faqs"] });
-    },
+    onSuccess: () => invalidateQueryKeys(queryClient, [["faqs"]]),
   });
 }
 
@@ -36,10 +36,11 @@ export function useUpdateFaqMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, data }) => faqApi.updateFaq(id, data),
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: ["faqs"] });
-      queryClient.invalidateQueries({ queryKey: ["faq", variables.id] });
-    },
+    onSuccess: (_, variables) =>
+      invalidateQueryKeys(queryClient, [
+        ["faqs"],
+        ["faq", variables.id?.toString()],
+      ]),
   });
 }
 
@@ -47,16 +48,19 @@ export function useUpdateFaqStatusMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, status }) => faqApi.updateFaqStatus(id, status),
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: ["faqs"] });
-      queryClient.invalidateQueries({ queryKey: ["faq", variables.id] });
-    },
+    onSuccess: (_, variables) =>
+      invalidateQueryKeys(queryClient, [
+        ["faqs"],
+        ["faq", variables.id?.toString()],
+      ]),
   });
 }
 
 export function useDeleteFaqSubMutation() {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (faqSubId) => faqApi.deleteFaqSub(faqSubId),
+    onSuccess: () => invalidateQueryKeys(queryClient, [["faqs"], ["faq"]]),
   });
 }
 

@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tanstack/react-query";
+import { invalidateQueryKeys } from "@/lib/query-client";
 import { projectApi } from "../api/projectApi";
 
 export function useProjectsQuery(page = 1, search = "", status = "all", year = "all", enabled = true) {
@@ -50,25 +51,24 @@ export function useCompleteProjectsQuery(page = 1, search = "", year = "all", en
 }
 
 export function useProjectQuery(id, enabled = true) {
+  const normalizedId = id?.toString() || "";
   return useQuery({
-    queryKey: ["project", id],
+    queryKey: ["project", normalizedId],
     queryFn: () => projectApi.getProjectById(id),
-    enabled: !!id && enabled,
+    enabled: !!normalizedId && enabled,
     staleTime: 1000 * 60 * 5,
     refetchOnWindowFocus: false,
     retry: 1,
   });
 }
 
+const projectListKeys = [["projects"], ["projects-ongoing"], ["projects-completed"]];
+
 export function useCreateProjectMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: projectApi.createProject,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["projects"] });
-      queryClient.invalidateQueries({ queryKey: ["projects-ongoing"] });
-      queryClient.invalidateQueries({ queryKey: ["projects-completed"] });
-    },
+    onSuccess: () => invalidateQueryKeys(queryClient, projectListKeys),
   });
 }
 
@@ -76,12 +76,11 @@ export function useUpdateProjectMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, data }) => projectApi.updateProject(id, data),
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: ["projects"] });
-      queryClient.invalidateQueries({ queryKey: ["projects-ongoing"] });
-      queryClient.invalidateQueries({ queryKey: ["projects-completed"] });
-      queryClient.invalidateQueries({ queryKey: ["project", variables.id] });
-    },
+    onSuccess: (_, variables) =>
+      invalidateQueryKeys(queryClient, [
+        ...projectListKeys,
+        ["project", variables.id?.toString()],
+      ]),
   });
 }
 
@@ -89,12 +88,11 @@ export function useUpdateProjectStatusMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, status }) => projectApi.updateProjectStatus(id, status),
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: ["projects"] });
-      queryClient.invalidateQueries({ queryKey: ["projects-ongoing"] });
-      queryClient.invalidateQueries({ queryKey: ["projects-completed"] });
-      queryClient.invalidateQueries({ queryKey: ["project", variables.id] });
-    },
+    onSuccess: (_, variables) =>
+      invalidateQueryKeys(queryClient, [
+        ...projectListKeys,
+        ["project", variables.id?.toString()],
+      ]),
   });
 }
 
@@ -103,12 +101,11 @@ export function useUpdateProjectStartDateMutation() {
   return useMutation({
     mutationFn: ({ id, startDate }) =>
       projectApi.updateProjectStartDate(id, startDate),
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: ["projects"] });
-      queryClient.invalidateQueries({ queryKey: ["projects-ongoing"] });
-      queryClient.invalidateQueries({ queryKey: ["projects-completed"] });
-      queryClient.invalidateQueries({ queryKey: ["project", variables.id] });
-    },
+    onSuccess: (_, variables) =>
+      invalidateQueryKeys(queryClient, [
+        ...projectListKeys,
+        ["project", variables.id?.toString()],
+      ]),
   });
 }
 
@@ -117,12 +114,11 @@ export function useUpdateProjectFinishDateMutation() {
   return useMutation({
     mutationFn: ({ id, finishDate }) =>
       projectApi.updateProjectFinishWorkDate(id, finishDate),
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: ["projects"] });
-      queryClient.invalidateQueries({ queryKey: ["projects-ongoing"] });
-      queryClient.invalidateQueries({ queryKey: ["projects-completed"] });
-      queryClient.invalidateQueries({ queryKey: ["project", variables.id] });
-    },
+    onSuccess: (_, variables) =>
+      invalidateQueryKeys(queryClient, [
+        ...projectListKeys,
+        ["project", variables.id?.toString()],
+      ]),
   });
 }
 
@@ -130,8 +126,7 @@ export function useDeleteProjectSubMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: projectApi.deleteProjectSub,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["projects"] });
-    },
+    onSuccess: () =>
+      invalidateQueryKeys(queryClient, [...projectListKeys, ["project"]]),
   });
 }
