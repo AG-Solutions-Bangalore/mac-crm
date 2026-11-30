@@ -31,6 +31,9 @@ import {
   useUpdateProjectMutation,
   useDeleteProjectSubMutation,
 } from "../hooks/useProject";
+import { projectApi } from "../api/projectApi";
+import { invalidateQueryKeys } from "@/lib/query-client";
+import { useServerFirstAutoSave } from "@/hooks/useServerFirstAutoSave";
 import { useGetProductsForQuotationQuery } from "../../quotation/hooks/useQuotation";
 import { useActiveBuyersQuery, useCreateBuyerMutation } from "../../buyer/hooks/useBuyer";
 import { useActivePropertiesQuery } from "../../property/hooks/useProperty";
@@ -51,7 +54,7 @@ import ProductThumbnail from "@/components/common/product-thumbnail";
 import { resolveProductImageUrl } from "@/utils/productImageUtils";
 import ConfirmDialog from "@/components/common/confirm-dialog";
 import UnsavedChangesDialog from "@/components/common/unsaved-changes-dialog";
-import AutosaveHint from "@/components/common/autosave-hint";
+import AutosaveHint, { LineItemSaveDot } from "@/components/common/autosave-hint";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import { resetPersistedPage } from "@/hooks/usePersistedPage";
 import {
@@ -61,6 +64,7 @@ import {
 import ImportQuotationDialog from "../../quotation/components/ImportQuotationDialog";
 import {
   applyNestedServiceFieldChange,
+  buildSavedLineLookup,
   createDefaultServicesState,
   createEmptyAreaBlock,
   createEmptyFloorBlock,
@@ -69,6 +73,9 @@ import {
   ensureServicesUids,
   findFirstIncompleteServiceField,
   getFriendlySaveError,
+  hasIncompleteServicesEntries,
+  isLineItemSavedInCrm,
+  sanitizeServicesState,
   serviceBlockHasSelectedProducts,
   verifySavedSubsIntegrity,
 } from "../../quotation/utils/quotationPendingServices";
@@ -301,7 +308,10 @@ const createEmptyProjectFormData = () => ({
 
 const ProjectFormPage = () => {
   const { id } = useParams();
+  const [autoCreatedId, setAutoCreatedId] = useState("");
+  const effectiveId = id || autoCreatedId;
   const isEdit = Boolean(id);
+  const effectiveIsEdit = Boolean(effectiveId);
   const navigate = useNavigate();
   const user = useSelector((state) => state.auth?.user);
   const isRestrictedUser = Number(user?.user_type) === 4;
@@ -327,6 +337,7 @@ const ProjectFormPage = () => {
 
   useEffect(() => {
     hydratedProjectKeyRef.current = null;
+    if (id) setAutoCreatedId("");
   }, [isEdit, id]);
 
   // Buyer quick-add
@@ -543,6 +554,11 @@ const ProjectFormPage = () => {
     [formData, servicesState]
   );
 
+  const savedLineLookup = useMemo(
+    () => buildSavedLineLookup(initialSnapshot),
+    [initialSnapshot]
+  );
+
   const isDirty = useMemo(() => {
     if (initialSnapshot === null) return false;
     if (isEdit) return snapshotKey !== initialSnapshot;
@@ -569,8 +585,8 @@ const ProjectFormPage = () => {
   }, [initialSnapshot, snapshotKey, isEdit, formData, servicesState, defaultSelection]);
 
   const autosaveKey = useMemo(
-    () => formAutosaveKey("project", isEdit ? id : "new", user?.id),
-    [isEdit, id, user?.id]
+    () => formAutosaveKey("project", effectiveId || "new", user?.id),
+    [effectiveId, user?.id]
   );
 
   const { lastSavedAt, hasDraft, clearDraft, flushDraft } = useFormAutosaveDraft({
@@ -587,7 +603,77 @@ const ProjectFormPage = () => {
     },
   });
 
+  const {
+    serverStatus,
+    serverSavedAt,
+    serverError,
+    resetAutoSaveState,
+  } = useServerFirstAutoSave({
+    enabled: isEdit ? Boolean(fetchedData) : true,
+    isBusy: isSubmitting,
+    recordId: effectiveId,
+    formData,
+    servicesState,
+    initialSnapshot,
+    setInitialSnapshot,
+    setServicesState,
+    canSyncToServer: () => {
+      const totalM =
+        (Number(formData.quotation_booing_confirmation) || 0) +
+        (Number(formData.quotation_hardware) || 0) +
+        (Number(formData.quotation_installation) || 0);
+      const disc = Number(formData.quotation_discount_pct);
+      const validDisc =
+        formData.quotation_discount_pct === "" ||
+        (Number.isFinite(disc) && disc >= 0 && disc <= 100);
+      return Boolean(
+        formData.project_buyer_id &&
+          formData.project_property_id &&
+          formData.project_category_id &&
+          formData.project_service_id &&
+          totalM === 100 &&
+          validDisc
+      );
+    },
+    buildSyncPayload: () => {
+      const sanitizedServices = sanitizeServicesState(servicesState);
+      return {
+        payload: buildPayload({}, sanitizedServices),
+        sanitizedServices,
+        formSnapshot: { ...formData },
+      };
+    },
+    syncCreate: (payload) => projectApi.createProject(payload),
+    syncUpdate: (targetId, payload) => projectApi.updateProject(targetId, payload),
+    fetchFreshById: (targetId) => projectApi.getProjectById(targetId),
+    getPendingReason: () => {
+      if (!formData.project_buyer_id || !formData.project_property_id) {
+        return "Select Lead & Property + 1 Product to auto-save to server · saved locally";
+      }
+      const issue = findFirstIncompleteServiceField(servicesState);
+      return `${issue.message} to auto-save to server · saved locally`;
+    },
+    onRecordCreated: (newId) => {
+      clearDraft();
+      setAutoCreatedId(newId);
+      resetPersistedPage("/project-list");
+      window.history.replaceState(null, "", `/project-list/edit/${newId}`);
+    },
+    onFallbackPersist: () => flushDraft(),
+    onServerSynced: () => {
+      if (!hasIncompleteServicesEntries(servicesState)) {
+        clearDraft();
+      }
+      invalidateQueryKeys(queryClient, [
+        ["projects"],
+        ["projects-ongoing"],
+        ["projects-completed"],
+      ]);
+    },
+  });
+
   const handleResetPersistedData = () => {
+    resetAutoSaveState(isEdit ? id : "");
     clearDraft();
     setErrors({});
     if (isEdit && id) {
@@ -599,6 +685,10 @@ const ProjectFormPage = () => {
       const cleanForm = createEmptyProjectFormData();
       const cleanServices = createDefaultServicesState();
       defaultsAppliedRef.current = false;
+      setAutoCreatedId("");
+      if (!isEdit) {
+        window.history.replaceState(null, "", "/project-list/create");
+      }
       setFormData(cleanForm);
       setServicesState(cleanServices);
       setInitialSnapshot(JSON.stringify({ formData: cleanForm, servicesState: cleanServices }));
@@ -1124,8 +1214,8 @@ const ProjectFormPage = () => {
     return Object.keys(newErrors).length === 0;
   };
 
-  const buildPayload = (overrides = {}) => {
-    const flattenedSubs = flattenServicesToSubs(servicesState);
+  const buildPayload = (overrides = {}, servicesList = servicesState) => {
+    const flattenedSubs = flattenServicesToSubs(servicesList);
     const buyerId = Number(formData.project_buyer_id);
     const propertyId = Number(formData.project_property_id);
     const date = formData.project_date;
@@ -1137,7 +1227,7 @@ const ProjectFormPage = () => {
     const bookingPct = Number(formData.quotation_booing_confirmation ?? 30);
     const hardwarePct = Number(formData.quotation_hardware ?? 60);
     const installationPct = Number(formData.quotation_installation ?? 10);
-    const feeSubtotal = calculateServicesTotal(servicesState);
+    const feeSubtotal = calculateServicesTotal(servicesList);
     const rawFeeConsultancyPct = Number(formData.quotation_consultancy_design_pct);
     const feeConsultancyPct = Number.isFinite(rawFeeConsultancyPct)
       ? Math.max(rawFeeConsultancyPct, 0)
@@ -1202,8 +1292,8 @@ const ProjectFormPage = () => {
     if (!validateForm()) return false;
     const payload = buildPayload();
     try {
-      if (isEdit) {
-        const res = await updateProjectMutation.mutateAsync({ id, data: payload });
+      if (effectiveIsEdit) {
+        const res = await updateProjectMutation.mutateAsync({ id: effectiveId, data: payload });
         const integrity = verifySavedSubsIntegrity(payload.subs, res);
         if (!integrity.ok) {
           toast.error(
@@ -1214,8 +1304,10 @@ const ProjectFormPage = () => {
         clearDraft();
         toast.success("Project updated successfully");
         setInitialSnapshot(snapshotKey);
-        hydratedProjectKeyRef.current = null;
-        refetch?.();
+        if (isEdit) {
+          hydratedProjectKeyRef.current = null;
+          refetch?.();
+        }
         return true;
       } else {
         const res = await createProjectMutation.mutateAsync(payload);
@@ -2587,7 +2679,17 @@ const ProjectFormPage = () => {
                                             ).toLocaleString("en-IN")}
                                           </div>
 
-                                          <div className="shrink-0">
+                                          <div className="flex items-center gap-1 shrink-0">
+                                            <LineItemSaveDot
+                                              saved={isLineItemSavedInCrm({
+                                                isEdit: effectiveIsEdit,
+                                                savedLookup: savedLineLookup,
+                                                srv,
+                                                floor,
+                                                area,
+                                                prod,
+                                              })}
+                                            />
                                             {area.products.length > 1 && (
                                               <Button
                                                 type="button"
@@ -3032,6 +3134,9 @@ const ProjectFormPage = () => {
         <div className="flex flex-wrap justify-end gap-2 mt-4 pt-4 border-t dark:border-slate-800">
           <AutosaveHint
             lastSavedAt={lastSavedAt}
+            serverStatus={serverStatus}
+            serverSavedAt={serverSavedAt}
+            serverError={serverError}
             showReset={hasDraft || isDirty}
             onReset={handleResetPersistedData}
             disabled={isSubmitting || isSavingContinue}
