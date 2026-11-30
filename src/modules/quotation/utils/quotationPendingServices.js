@@ -369,3 +369,66 @@ export const clearPendingServiceBlocks = (key) => {
     return;
   }
 };
+
+/**
+ * Finds the first missing required selection in `servicesState` and returns
+ * `{ field, message }` so the form can scroll, highlight, and focus it directly.
+ */
+export const findFirstIncompleteServiceField = (
+  servicesState = [],
+  emptyMessage = "Please add at least one complete Service, Floor, Area, and Product item before saving."
+) => {
+  for (let s = 0; s < (servicesState || []).length; s++) {
+    const srv = servicesState[s];
+    if (!srv?.serviceId) {
+      return {
+        field: `service-${s}`,
+        message: `Please select a Service in Service block #${s + 1}`,
+      };
+    }
+    for (let f = 0; f < (srv.floors || []).length; f++) {
+      const floor = srv.floors[f];
+      if (!floor?.floorId) {
+        return {
+          field: `floor-${s}-${f}`,
+          message: `Please select a Floor under Service block #${s + 1}, floor block #${f + 1}`,
+        };
+      }
+      for (let a = 0; a < (floor.areas || []).length; a++) {
+        const area = floor.areas[a];
+        if (!area?.areaId) {
+          return {
+            field: `area-${s}-${f}-${a}`,
+            message: `Please select an Area under Service block #${s + 1}, Floor block #${f + 1}, area block #${a + 1}`,
+          };
+        }
+        for (let p = 0; p < (area.products || []).length; p++) {
+          const prod = area.products[p];
+          if (!prod?.productId) {
+            return {
+              field: `product-${s}-${f}-${a}-${p}`,
+              message: `Please select a Product under Service #${s + 1} ➔ Floor #${f + 1} ➔ Area #${a + 1}, product #${p + 1}`,
+            };
+          }
+        }
+      }
+    }
+  }
+  return {
+    field: "line-items",
+    message: emptyMessage,
+  };
+};
+
+/**
+ * Translates raw backend sub validation errors (such as "At least one Sub is Required.")
+ * into an actionable field-level message and target `data-error-field` to focus.
+ */
+export const getFriendlySaveError = (error, servicesState, fallback) => {
+  const rawMsg = error?.response?.data?.message || error?.message || fallback;
+  if (typeof rawMsg === "string" && /\bsub\b/i.test(rawMsg)) {
+    const issue = findFirstIncompleteServiceField(servicesState);
+    return { message: issue.message, focusField: issue.field };
+  }
+  return { message: rawMsg || fallback, focusField: null };
+};

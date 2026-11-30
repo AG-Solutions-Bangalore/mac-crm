@@ -67,6 +67,8 @@ import {
   createEmptyProductRow,
   createEmptyServiceBlock,
   ensureServicesUids,
+  findFirstIncompleteServiceField,
+  getFriendlySaveError,
   serviceBlockHasSelectedProducts,
   verifySavedSubsIntegrity,
 } from "../../quotation/utils/quotationPendingServices";
@@ -276,6 +278,27 @@ const calculateServiceTotal = (srv) =>
 const calculateServicesTotal = (servicesList) =>
   servicesList.reduce((sum, srv) => sum + calculateServiceTotal(srv), 0);
 
+const createEmptyProjectFormData = () => ({
+  project_date: new Date().toISOString().split("T")[0],
+  price_validity_date: "",
+  project_buyer_id: "",
+  project_property_id: "",
+  quotation_prepared_id: "",
+  project_category_id: "",
+  project_service_id: "",
+  project_remarks: "",
+  project_status: "Project",
+  quotation_booing_confirmation: 30,
+  quotation_hardware: 60,
+  quotation_installation: 10,
+  quotation_consultancy_design: 0,
+  quotation_consultancy_design_pct: 5,
+  quotation_installation_amount: 0,
+  quotation_installation_pct: 10,
+  quotation_discount_pct: 0,
+  quotation_discount_amount: 0,
+});
+
 const ProjectFormPage = () => {
   const { id } = useParams();
   const isEdit = Boolean(id);
@@ -283,26 +306,7 @@ const ProjectFormPage = () => {
   const user = useSelector((state) => state.auth?.user);
   const isRestrictedUser = Number(user?.user_type) === 4;
 
-  const [formData, setFormData] = useState({
-    project_date: new Date().toISOString().split("T")[0],
-    price_validity_date: "",
-    project_buyer_id: "",
-    project_property_id: "",
-    quotation_prepared_id: "",
-    project_category_id: "",
-    project_service_id: "",
-    project_remarks: "",
-    project_status: "Project",
-    quotation_booing_confirmation: 30,
-    quotation_hardware: 60,
-    quotation_installation: 10,
-    quotation_consultancy_design: 0,
-    quotation_consultancy_design_pct: 5,
-    quotation_installation_amount: 0,
-    quotation_installation_pct: 10,
-    quotation_discount_pct: 0,
-    quotation_discount_amount: 0,
-  });
+  const [formData, setFormData] = useState(createEmptyProjectFormData);
 
   const [servicesState, setServicesState] = useState(createDefaultServicesState);
 
@@ -312,6 +316,7 @@ const ProjectFormPage = () => {
   const [pendingServiceSwitch, setPendingServiceSwitch] = useState(null);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [initialSnapshot, setInitialSnapshot] = useState(null);
+  const [resetTick, setResetTick] = useState(0);
   // Create mode: Services + Categories sab default selected rahenge
   const [defaultSelection, setDefaultSelection] = useState({
     categories: "",
@@ -518,28 +523,20 @@ const ProjectFormPage = () => {
       setFormData(nextForm);
       setInitialSnapshot(JSON.stringify({ formData: nextForm, servicesState: nextServices }));
     }
-  }, [isEdit, id, fetchedData]);
+  }, [isEdit, id, fetchedData, resetTick]);
 
   // Create mode snapshot
   useEffect(() => {
     if (!isEdit && initialSnapshot === null) {
+      const cleanForm = createEmptyProjectFormData();
       setInitialSnapshot(
         JSON.stringify({
-          project_date: new Date().toISOString().split("T")[0],
-          price_validity_date: "",
-          project_buyer_id: "",
-          project_property_id: "",
-          project_category_id: "",
-          project_service_id: "",
-          project_remarks: "",
-          project_status: "Project",
-          quotation_booing_confirmation: 30,
-          quotation_hardware: 60,
-          quotation_installation: 10,
+          formData: cleanForm,
+          servicesState: createDefaultServicesState(),
         })
       );
     }
-  }, [isEdit]);
+  }, [isEdit, initialSnapshot]);
 
   const snapshotKey = useMemo(
     () => JSON.stringify({ formData, servicesState }),
@@ -576,7 +573,7 @@ const ProjectFormPage = () => {
     [isEdit, id, user?.id]
   );
 
-  const { lastSavedAt, clearDraft } = useFormAutosaveDraft({
+  const { lastSavedAt, hasDraft, clearDraft, flushDraft } = useFormAutosaveDraft({
     storageKey: autosaveKey,
     formData,
     servicesState,
@@ -589,6 +586,26 @@ const ProjectFormPage = () => {
       toast.info("Restored unsaved changes from this browser");
     },
   });
+
+  const handleResetPersistedData = () => {
+    clearDraft();
+    setErrors({});
+    if (isEdit && id) {
+      hydratedProjectKeyRef.current = null;
+      setResetTick((t) => t + 1);
+      refetch?.();
+      toast.success("Saved draft cleared and form reset to saved project");
+    } else {
+      const cleanForm = createEmptyProjectFormData();
+      const cleanServices = createDefaultServicesState();
+      defaultsAppliedRef.current = false;
+      setFormData(cleanForm);
+      setServicesState(cleanServices);
+      setInitialSnapshot(JSON.stringify({ formData: cleanForm, servicesState: cleanServices }));
+      setResetTick((t) => t + 1);
+      toast.success("Saved draft cleared and form reset");
+    }
+  };
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
@@ -1221,9 +1238,13 @@ const ProjectFormPage = () => {
         return newId || true;
       }
     } catch (error) {
-      toast.error(
-        error.response?.data?.message || error.message || "Failed to save project"
+      const { message, focusField } = getFriendlySaveError(
+        error,
+        servicesState,
+        "Failed to save project"
       );
+      toast.error(message);
+      if (focusField) focusErrorField(focusField);
       return false;
     }
   };
@@ -1238,7 +1259,7 @@ const ProjectFormPage = () => {
   } = useUnsavedChangesGuard({
     isDirty,
     onSave: saveWithoutNavigate,
-    onDiscard: () => clearDraft(),
+    onDiscard: () => flushDraft(),
   });
 
   // Save ke baad previous screen (project list) par wapas jao (create aur edit dono me)
@@ -1294,12 +1315,21 @@ const ProjectFormPage = () => {
       .filter(Boolean)
       .join(",");
     setDefaultSelection({ categories: categoryIds, services: serviceIds });
+    const wasPristine = snapshotKey === initialSnapshot;
     setFormData((prev) => ({
       ...prev,
       project_category_id: prev.project_category_id || categoryIds,
       project_service_id: prev.project_service_id || serviceIds,
     }));
-  }, [isEdit, categories, services]);
+    if (wasPristine) {
+      const nextForm = {
+        ...formData,
+        project_category_id: formData.project_category_id || categoryIds,
+        project_service_id: formData.project_service_id || serviceIds,
+      };
+      setInitialSnapshot(JSON.stringify({ formData: nextForm, servicesState }));
+    }
+  }, [isEdit, categories, services, formData, resetTick, servicesState, snapshotKey, initialSnapshot]);
 
   const buyerOptions = [
     ...(buyers || []).map((b) => ({
@@ -3000,7 +3030,13 @@ const ProjectFormPage = () => {
 
         {/* Action Buttons */}
         <div className="flex flex-wrap justify-end gap-2 mt-4 pt-4 border-t dark:border-slate-800">
-          <AutosaveHint lastSavedAt={lastSavedAt} className="mr-auto" />
+          <AutosaveHint
+            lastSavedAt={lastSavedAt}
+            showReset={hasDraft || isDirty}
+            onReset={handleResetPersistedData}
+            disabled={isSubmitting || isSavingContinue}
+            className="mr-auto"
+          />
           <Button
             type="button"
             variant="outline"

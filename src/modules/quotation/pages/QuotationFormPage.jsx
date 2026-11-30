@@ -53,6 +53,8 @@ import {
   createEmptyProductRow,
   createEmptyServiceBlock,
   ensureServicesUids,
+  findFirstIncompleteServiceField,
+  getFriendlySaveError,
   hasAnyServiceData,
   hasIncompleteServicesEntries,
   loadPendingServiceBlocks,
@@ -237,6 +239,30 @@ const calculateServiceTotal = (srv) =>
 const calculateServicesTotal = (servicesList) =>
   servicesList.reduce((sum, srv) => sum + calculateServiceTotal(srv), 0);
 
+const createEmptyQuotationFormData = () => ({
+  quotation_date: new Date().toISOString().split("T")[0],
+  quotation_validity_date: "",
+  quotation_buyer_id: "",
+  quotation_property_id: "",
+  quotation_prepared_id: "",
+  quotation_category_id: "", // Comma-separated category IDs
+  quotation_service_id: "", // Comma-separated service IDs
+  quotation_remarks: "",
+  quotation_status: "Pending",
+  quotation_finish_work_date: "",
+  quotation_booing_confirmation: 30,
+  quotation_hardware: 60,
+  quotation_installation: 10,
+  quotation_consultancy_design: 0,
+  quotation_consultancy_design_pct: 5,
+  quotation_design_amount: 0,
+  quotation_consultation_amount: 0,
+  quotation_installation_amount: 0,
+  quotation_installation_pct: 10,
+  quotation_discount_pct: 0,
+  quotation_discount_amount: 0,
+});
+
 const QuotationFormPage = () => {
   const { id } = useParams();
   const isEdit = Boolean(id);
@@ -244,29 +270,7 @@ const QuotationFormPage = () => {
   const user = useSelector((state) => state.auth?.user);
   const isRestrictedUser = Number(user?.user_type) === 4;
 
-  const [formData, setFormData] = useState({
-    quotation_date: new Date().toISOString().split("T")[0],
-    quotation_validity_date: "",
-    quotation_buyer_id: "",
-    quotation_property_id: "",
-    quotation_prepared_id: "",
-    quotation_category_id: "", // Comma-separated category IDs
-    quotation_service_id: "", // Comma-separated service IDs
-    quotation_remarks: "",
-    quotation_status: "Pending",
-    quotation_finish_work_date: "",
-    quotation_booing_confirmation: 30,
-    quotation_hardware: 60,
-    quotation_installation: 10,
-    quotation_consultancy_design: 0,
-    quotation_consultancy_design_pct: 5,
-    quotation_design_amount: 0,
-    quotation_consultation_amount: 0,
-    quotation_installation_amount: 0,
-    quotation_installation_pct: 10,
-    quotation_discount_pct: 0,
-    quotation_discount_amount: 0,
-  });
+  const [formData, setFormData] = useState(createEmptyQuotationFormData);
 
   const [servicesState, setServicesState] = useState(createDefaultServicesState);
 
@@ -279,6 +283,7 @@ const QuotationFormPage = () => {
   const [initialSnapshot, setInitialSnapshot] = useState(() =>
     JSON.stringify({ formData, servicesState })
   );
+  const [resetTick, setResetTick] = useState(0);
   const defaultsAppliedRef = useRef(false);
   const hydratedQuotationKeyRef = useRef(null);
 
@@ -496,7 +501,7 @@ const QuotationFormPage = () => {
       // pristine snapshot taaki bina change ke bahar jane par popup na aaye
       setInitialSnapshot(JSON.stringify({ formData: nextForm, servicesState: finalServices }));
     }
-  }, [isEdit, id, fetchedData]);
+  }, [isEdit, id, fetchedData, resetTick]);
 
   const snapshotKey = useMemo(
     () => JSON.stringify({ formData, servicesState }),
@@ -516,22 +521,15 @@ const QuotationFormPage = () => {
 
   const isDirty = useMemo(() => {
     if (!initialSnapshot) return false;
-    if (isEdit) return snapshotKey !== initialSnapshot;
-    // In create mode, if user entered no service/floor/area/product data, form is not dirty
-    return hasAnyServiceData(servicesState);
-  }, [
-    isEdit,
-    initialSnapshot,
-    servicesState,
-    snapshotKey,
-  ]);
+    return snapshotKey !== initialSnapshot;
+  }, [initialSnapshot, snapshotKey]);
 
   const autosaveKey = useMemo(
     () => formAutosaveKey("quotation", isEdit ? id : "new", user?.id),
     [isEdit, id, user?.id]
   );
 
-  const { lastSavedAt, clearDraft } = useFormAutosaveDraft({
+  const { lastSavedAt, hasDraft, clearDraft, flushDraft } = useFormAutosaveDraft({
     storageKey: autosaveKey,
     formData,
     servicesState,
@@ -544,6 +542,27 @@ const QuotationFormPage = () => {
       toast.info("Restored unsaved changes from this browser");
     },
   });
+
+  const handleResetPersistedData = () => {
+    clearDraft();
+    if (isEdit && id) {
+      clearPendingServiceBlocks(quotationPendingKey(id));
+      hydratedQuotationKeyRef.current = null;
+      setResetTick((t) => t + 1);
+      refetch?.();
+      toast.success("Saved draft cleared and form reset to saved quotation");
+    } else {
+      const cleanForm = createEmptyQuotationFormData();
+      const cleanServices = createDefaultServicesState();
+      defaultsAppliedRef.current = false;
+      setFormData(cleanForm);
+      setServicesState(cleanServices);
+      setInitialSnapshot(JSON.stringify({ formData: cleanForm, servicesState: cleanServices }));
+      setResetTick((t) => t + 1);
+      toast.success("Saved draft cleared and form reset");
+    }
+    setErrors({});
+  };
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
@@ -938,6 +957,9 @@ const QuotationFormPage = () => {
         }
         el = el.parentElement;
       }
+      if (!control) control = innerInput;
+    } else {
+      control = target;
     }
 
     // Extra ring nahi — control ka apna border hi red ho jaye
@@ -952,6 +974,7 @@ const QuotationFormPage = () => {
         target.removeEventListener("focusout", clearError);
       };
       target.addEventListener("focusout", clearError, { once: true });
+      window.setTimeout(clearError, 3000);
     }
 
     if (innerInput) {
@@ -1152,6 +1175,12 @@ const QuotationFormPage = () => {
       if (!validateFormForPartialSave()) return false;
       hadIncomplete = hasIncompleteServicesEntries(servicesState);
       payload = buildPayload({}, sanitizeServicesState(servicesState));
+      if (!payload.subs.length) {
+        const issue = findFirstIncompleteServiceField(servicesState);
+        toast.error(issue.message);
+        focusErrorField(issue.field);
+        return false;
+      }
     } else {
       if (!validateForm()) return false;
       payload = buildPayload();
@@ -1224,9 +1253,13 @@ const QuotationFormPage = () => {
         return newId || true;
       }
     } catch (error) {
-      toast.error(
-        error.response?.data?.message || error.message || "Failed to save quotation"
+      const { message, focusField } = getFriendlySaveError(
+        error,
+        servicesState,
+        "Failed to save quotation"
       );
+      toast.error(message);
+      if (focusField) focusErrorField(focusField);
       return false;
     }
   };
@@ -1241,7 +1274,7 @@ const QuotationFormPage = () => {
   } = useUnsavedChangesGuard({
     isDirty,
     onSave: () => saveWithoutNavigate({ allowPartial: true }),
-    onDiscard: () => clearDraft(),
+    onDiscard: () => flushDraft(),
   });
 
   // Manual Save enforces strict validation so incomplete rows/areas/floors are never silently dropped.
@@ -1292,11 +1325,13 @@ const QuotationFormPage = () => {
       setInitialSnapshot(snapshotKey);
       navigate(newId ? `/quotation-list/edit/${newId}` : "/quotation-list");
     } catch (error) {
-      toast.error(
-        error.response?.data?.message ||
-          error.message ||
-          "Failed to save as new quotation",
+      const { message, focusField } = getFriendlySaveError(
+        error,
+        servicesState,
+        "Failed to save as new quotation"
       );
+      toast.error(message);
+      if (focusField) focusErrorField(focusField);
     } finally {
       setIsSavingNew(false);
     }
@@ -1322,14 +1357,18 @@ const QuotationFormPage = () => {
       .map((s) => s.id?.toString())
       .filter(Boolean)
       .join(",");
-    const nextForm = {
-      ...formData,
-      quotation_category_id: formData.quotation_category_id || categoryIds,
-      quotation_service_id: formData.quotation_service_id || serviceIds,
-    };
     const wasPristine = snapshotKey === initialSnapshot;
-    setFormData(nextForm);
+    setFormData((prev) => ({
+      ...prev,
+      quotation_category_id: prev.quotation_category_id || categoryIds,
+      quotation_service_id: prev.quotation_service_id || serviceIds,
+    }));
     if (wasPristine) {
+      const nextForm = {
+        ...formData,
+        quotation_category_id: formData.quotation_category_id || categoryIds,
+        quotation_service_id: formData.quotation_service_id || serviceIds,
+      };
       setInitialSnapshot(JSON.stringify({ formData: nextForm, servicesState }));
     }
   }, [
@@ -3156,7 +3195,13 @@ const QuotationFormPage = () => {
 
         {/* Action Buttons */}
         <div className="flex flex-wrap justify-end gap-2 mt-4 pt-4 border-t dark:border-slate-800">
-          <AutosaveHint lastSavedAt={lastSavedAt} className="mr-auto" />
+          <AutosaveHint
+            lastSavedAt={lastSavedAt}
+            showReset={hasDraft || snapshotKey !== initialSnapshot}
+            onReset={handleResetPersistedData}
+            disabled={isSubmitting || isSavingNew || isSavingContinue}
+            className="mr-auto"
+          />
           <Button
             type="button"
             variant="outline"

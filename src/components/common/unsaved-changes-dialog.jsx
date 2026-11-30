@@ -44,8 +44,8 @@ const UnsavedChangesDialog = ({
             Unsaved changes
           </AlertDialogTitle>
           <AlertDialogDescription>
-            You have unsaved changes on this quotation. If you leave now, all
-            your work will be lost. Do you want to save before leaving?
+            You have unsaved changes on this form. Leaving now keeps your draft
+            saved locally in this browser, or you can save directly to the CRM.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter className="flex-col sm:flex-row gap-2">
@@ -59,11 +59,11 @@ const UnsavedChangesDialog = ({
           </Button>
           <Button
             type="button"
-            variant="destructive"
+            variant="secondary"
             onClick={onLeaveWithoutSaving}
             disabled={isSaving}
           >
-            Leave without saving
+            Leave (Keep Draft)
           </Button>
           <Button type="button" onClick={onSaveAndLeave} disabled={isSaving}>
             {isSaving ? (

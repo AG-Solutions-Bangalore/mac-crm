@@ -56,6 +56,8 @@ import {
   createEmptyServiceBlock,
   createUid,
   ensureServicesUids,
+  findFirstIncompleteServiceField,
+  getFriendlySaveError,
   hasAnyServiceData,
   hasIncompleteServicesEntries,
   loadPendingServiceBlocks,
@@ -280,6 +282,7 @@ const RevQuotationFormPage = () => {
   const [pendingServiceSwitch, setPendingServiceSwitch] = useState(null);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [initialSnapshot, setInitialSnapshot] = useState(null);
+  const [resetTick, setResetTick] = useState(0);
   // Create mode: Services + Categories sab default selected rahenge
   const revDefaultsAppliedRef = useRef(false);
   const parentHydratedRef = useRef(false);
@@ -669,6 +672,7 @@ const RevQuotationFormPage = () => {
         : 0,
       quotation_discount_pct: 0,
       quotation_discount_amount: discountAmountValue,
+      quotation_prepared_id: parent.quotation_prepared_id?.toString() || "",
     };
 
     const nextServices =
@@ -704,18 +708,35 @@ const RevQuotationFormPage = () => {
       );
     } else if (categoriesReady && servicesReady) {
       // Only fill default category/service checkboxes once without overwriting user line-item edits.
+      const nextCat = formData.quotation_category_id || allCategoryIds || parent.quotation_category_id || "";
+      const nextSrv = formData.quotation_service_id || allServiceIds || parent.quotation_service_id || "";
+      const wasPristine =
+        initialSnapshot &&
+        JSON.stringify({ formData, servicesState }) === initialSnapshot;
       setFormData((prev) => ({
         ...prev,
         quotation_category_id: prev.quotation_category_id || allCategoryIds || parent.quotation_category_id || "",
         quotation_service_id: prev.quotation_service_id || allServiceIds || parent.quotation_service_id || "",
       }));
+      if (wasPristine) {
+        setInitialSnapshot(
+          JSON.stringify({
+            formData: {
+              ...formData,
+              quotation_category_id: nextCat,
+              quotation_service_id: nextSrv,
+            },
+            servicesState,
+          })
+        );
+      }
     }
 
     // Masters load hone ke baad ek hi baar apply karo (refetch par user edits na ude)
     if (categoriesReady && servicesReady) {
       revDefaultsAppliedRef.current = true;
     }
-  }, [isEdit, fromRevId, parentQuotationData, parentId, categoriesData, servicesData]);
+  }, [isEdit, fromRevId, parentQuotationData, parentId, categoriesData, servicesData, resetTick]);
 
   // 2. Populate from revised quotation on EDIT mode or when branching from an existing revision
   useEffect(() => {
@@ -846,7 +867,7 @@ const RevQuotationFormPage = () => {
         })
       );
     }
-  }, [isEdit, fromRevId, sourceRevId, revId, revQuotationData, parentId, parentQuotationData]);
+  }, [isEdit, fromRevId, sourceRevId, revId, revQuotationData, parentId, parentQuotationData, resetTick]);
 
   const snapshotKey = useMemo(
     () => JSON.stringify({ formData, servicesState }),
@@ -865,14 +886,8 @@ const RevQuotationFormPage = () => {
 
   const isDirty = useMemo(() => {
     if (!initialSnapshot) return false;
-    if (isEdit) return snapshotKey !== initialSnapshot;
-    return hasAnyServiceData(servicesState);
-  }, [
-    isEdit,
-    initialSnapshot,
-    servicesState,
-    snapshotKey,
-  ]);
+    return snapshotKey !== initialSnapshot;
+  }, [initialSnapshot, snapshotKey]);
 
   const autosaveKey = useMemo(
     () =>
@@ -884,7 +899,7 @@ const RevQuotationFormPage = () => {
     [isEdit, revId, fromRevId, parentId, user?.id]
   );
 
-  const { lastSavedAt, clearDraft } = useFormAutosaveDraft({
+  const { lastSavedAt, hasDraft, clearDraft, flushDraft } = useFormAutosaveDraft({
     storageKey: autosaveKey,
     formData,
     servicesState,
@@ -894,13 +909,25 @@ const RevQuotationFormPage = () => {
       : Boolean(
           parentQuotationData?.data && categoriesData?.data && servicesData?.data
         ),
-    requireMatchingBaseline: Boolean(isEdit || fromRevId),
+    requireMatchingBaseline: isEdit,
     onRestore: (draft) => {
       setFormData(draft.formData);
       setServicesState(ensureServicesUids(draft.servicesState));
       toast.info("Restored unsaved changes from this browser");
     },
   });
+
+  const handleResetPersistedData = () => {
+    clearDraft();
+    if (revId) clearPendingServiceBlocks(revQuotationPendingKey(revId));
+    revDefaultsAppliedRef.current = false;
+    parentHydratedRef.current = false;
+    hydratedRevKeyRef.current = null;
+    setErrors({});
+    setResetTick((t) => t + 1);
+    if (isEdit || fromRevId) refetch?.();
+    toast.success("Saved draft cleared and form reset to saved data");
+  };
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
@@ -1399,6 +1426,9 @@ const RevQuotationFormPage = () => {
         }
         el = el.parentElement;
       }
+      if (!control) control = innerInput;
+    } else {
+      control = target;
     }
 
     // Extra ring nahi — control ka apna border hi red ho jaye
@@ -1413,6 +1443,7 @@ const RevQuotationFormPage = () => {
         target.removeEventListener("focusout", clearError);
       };
       target.addEventListener("focusout", clearError, { once: true });
+      window.setTimeout(clearError, 3000);
     }
 
     if (innerInput) {
@@ -1605,6 +1636,12 @@ const RevQuotationFormPage = () => {
       if (!validateFormForPartialSave()) return false;
       hadIncomplete = hasIncompleteServicesEntries(servicesState);
       payload = buildRevPayload(sanitizeServicesState(servicesState));
+      if (!payload.subs.length) {
+        const issue = findFirstIncompleteServiceField(servicesState);
+        toast.error(issue.message);
+        focusErrorField(issue.field);
+        return false;
+      }
     } else {
       if (!validateForm()) return false;
       payload = buildRevPayload();
@@ -1671,7 +1708,13 @@ const RevQuotationFormPage = () => {
         return newRevId || true;
       }
     } catch (error) {
-      toast.error(error.response?.data?.message || error.message || "Failed to save revised quotation");
+      const { message, focusField } = getFriendlySaveError(
+        error,
+        servicesState,
+        "Failed to save revised quotation"
+      );
+      toast.error(message);
+      if (focusField) focusErrorField(focusField);
       return false;
     }
   };
@@ -1686,7 +1729,7 @@ const RevQuotationFormPage = () => {
   } = useUnsavedChangesGuard({
     isDirty,
     onSave: () => saveRevWithoutNavigate({ allowPartial: true }),
-    onDiscard: () => clearDraft(),
+    onDiscard: () => flushDraft(),
   });
 
   // Manual Save enforces strict validation so incomplete rows/areas/floors are never silently dropped.
@@ -3324,7 +3367,13 @@ const RevQuotationFormPage = () => {
    
         {/* Action Buttons */}
         <div className="flex flex-wrap justify-end gap-2 mt-4 pt-4 border-t dark:border-slate-800">
-          <AutosaveHint lastSavedAt={lastSavedAt} className="mr-auto" />
+          <AutosaveHint
+            lastSavedAt={lastSavedAt}
+            showReset={hasDraft || snapshotKey !== initialSnapshot}
+            onReset={handleResetPersistedData}
+            disabled={isSubmitting || isSavingContinue}
+            className="mr-auto"
+          />
           <Button
             type="button"
             variant="outline"
