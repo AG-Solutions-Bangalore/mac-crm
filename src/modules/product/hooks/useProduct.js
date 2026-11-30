@@ -1,10 +1,10 @@
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { productApi } from "../api/productApi";
 
-export function useProductsQuery(page = 1, search = "", status = "all") {
+export function useProductsQuery(page = 1, search = "", status = "all", serviceId = "all", perPage = 50) {
   return useQuery({
-    queryKey: ["products", page, search, status],
-    queryFn: () => productApi.getProducts(page, search, status),
+    queryKey: ["products", page, search, status, serviceId, perPage],
+    queryFn: () => productApi.getProducts(page, search, status, serviceId, perPage),
     placeholderData: keepPreviousData,
     staleTime: 1000 * 60 * 5,
     refetchOnWindowFocus: false,

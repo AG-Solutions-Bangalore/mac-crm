@@ -292,24 +292,24 @@ export default function QuotationReportPage() {
   const subs = [...rawSubs].sort((a, b) => {
     const sA =
       a.quotation_sub_sort !== null &&
-      a.quotation_sub_sort !== undefined &&
-      a.quotation_sub_sort !== ""
+        a.quotation_sub_sort !== undefined &&
+        a.quotation_sub_sort !== ""
         ? Number(a.quotation_sub_sort)
         : a.project_sub_sort !== null &&
           a.project_sub_sort !== undefined &&
           a.project_sub_sort !== ""
-        ? Number(a.project_sub_sort)
-        : null;
+          ? Number(a.project_sub_sort)
+          : null;
     const sB =
       b.quotation_sub_sort !== null &&
-      b.quotation_sub_sort !== undefined &&
-      b.quotation_sub_sort !== ""
+        b.quotation_sub_sort !== undefined &&
+        b.quotation_sub_sort !== ""
         ? Number(b.quotation_sub_sort)
         : b.project_sub_sort !== null &&
           b.project_sub_sort !== undefined &&
           b.project_sub_sort !== ""
-        ? Number(b.project_sub_sort)
-        : null;
+          ? Number(b.project_sub_sort)
+          : null;
 
     if (sA !== null && sB !== null) return sA - sB;
     if (sA !== null) return -1;
@@ -453,7 +453,7 @@ export default function QuotationReportPage() {
     0,
     toOptionalAmount(
       quotationDetail.quotation_discount_amount ??
-        quotationDetail.project_discount_amount
+      quotationDetail.project_discount_amount
     ) ?? 0
   );
   const discountPct = deriveDiscountPct(grandTotal, discountAmount);
@@ -556,9 +556,9 @@ export default function QuotationReportPage() {
   // Respect explicit 0% values from the quotation instead of falling back.
   const bookingPct = toPercentage(
     quotationDetail.quotation_booing_confirmation ??
-      quotationDetail.quotation_booking_confirmation ??
-      quotationDetail.project_booing_confirmation ??
-      quotationDetail.project_booking_confirmation,
+    quotationDetail.quotation_booking_confirmation ??
+    quotationDetail.project_booing_confirmation ??
+    quotationDetail.project_booking_confirmation,
     30
   );
   const hardwarePct = toPercentage(
@@ -567,7 +567,7 @@ export default function QuotationReportPage() {
   );
   const installationPct = toPercentage(
     quotationDetail.quotation_installation ??
-      quotationDetail.project_installation,
+    quotationDetail.project_installation,
     10
   );
 
@@ -592,11 +592,11 @@ export default function QuotationReportPage() {
       const load = img.decode
         ? img.decode()
         : new Promise((resolve) => {
-            img.onload = resolve;
-            img.onerror = resolve;
-          });
+          img.onload = resolve;
+          img.onerror = resolve;
+        });
       await Promise.race([
-        load.catch(() => {}),
+        load.catch(() => { }),
         new Promise((resolve) => setTimeout(resolve, 4000)),
       ]);
     } catch {
@@ -807,7 +807,7 @@ export default function QuotationReportPage() {
             .makc-proposal-table .makc-remarks {
               font-size: 11px !important;
               color: #0f172a !important;
-              font-weight: 800 !important;
+              font-weight: 300 !important;
             }
             /* Narrow non-remarks columns; remarks takes the leftover width */
             .makc-compact-view th:nth-child(8),
