@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tanstack/react-query";
+import { invalidateQueryKeys } from "@/lib/query-client";
 import { quotationApi } from "../api/quotationApi";
 
 export function useCyearQuery() {
@@ -33,23 +34,29 @@ export function useQuotationsQuery(page = 1, search = "", status = "all", year =
 }
 
 export function useQuotationQuery(id, enabled = true) {
+  const normalizedId = id?.toString() || "";
   return useQuery({
-    queryKey: ["quotation", id],
+    queryKey: ["quotation", normalizedId],
     queryFn: () => quotationApi.getQuotationById(id),
-    enabled: !!id && enabled,
+    enabled: !!normalizedId && enabled,
     staleTime: 1000 * 60 * 5,
     refetchOnWindowFocus: false,
     retry: 1,
   });
 }
 
+const projectRelatedKeys = [["projects"], ["projects-ongoing"], ["projects-completed"]];
+
 export function useCreateQuotationMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: quotationApi.createQuotation,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["quotations"] });
-    },
+    onSuccess: () =>
+      invalidateQueryKeys(queryClient, [
+        ["quotations"],
+        ["projects"],
+        ["buyer-quotation-summary"],
+      ]),
   });
 }
 
@@ -57,10 +64,15 @@ export function useUpdateQuotationMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, data }) => quotationApi.updateQuotation(id, data),
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: ["quotations"] });
-      queryClient.invalidateQueries({ queryKey: ["quotation", variables.id] });
-    },
+    onSuccess: (_, variables) =>
+      invalidateQueryKeys(queryClient, [
+        ["quotations"],
+        ["quotation", variables.id?.toString()],
+        ["rev-quotations"],
+        ["rev-quotation"],
+        ...projectRelatedKeys,
+        ["buyer-quotation-summary"],
+      ]),
   });
 }
 
@@ -68,10 +80,13 @@ export function useUpdateQuotationStatusMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, status }) => quotationApi.updateQuotationStatus(id, status),
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: ["quotations"] });
-      queryClient.invalidateQueries({ queryKey: ["quotation", variables.id] });
-    },
+    onSuccess: (_, variables) =>
+      invalidateQueryKeys(queryClient, [
+        ["quotations"],
+        ["quotation", variables.id?.toString()],
+        ...projectRelatedKeys,
+        ["buyer-quotation-summary"],
+      ]),
   });
 }
 
@@ -80,10 +95,12 @@ export function useUpdateQuotationFinishWorkDateMutation() {
   return useMutation({
     mutationFn: ({ id, finishWorkDate }) =>
       quotationApi.updateQuotationFinishWorkDate(id, finishWorkDate),
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: ["quotations"] });
-      queryClient.invalidateQueries({ queryKey: ["quotation", variables.id] });
-    },
+    onSuccess: (_, variables) =>
+      invalidateQueryKeys(queryClient, [
+        ["quotations"],
+        ["quotation", variables.id?.toString()],
+        ...projectRelatedKeys,
+      ]),
   });
 }
 
@@ -92,10 +109,11 @@ export function useUpdateQuotationValidateDateMutation() {
   return useMutation({
     mutationFn: ({ id, validityDate }) =>
       quotationApi.updateQuotationValidateDate(id, validityDate),
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: ["quotations"] });
-      queryClient.invalidateQueries({ queryKey: ["quotation", variables.id] });
-    },
+    onSuccess: (_, variables) =>
+      invalidateQueryKeys(queryClient, [
+        ["quotations"],
+        ["quotation", variables.id?.toString()],
+      ]),
   });
 }
 
@@ -103,9 +121,12 @@ export function useDeleteQuotationSubMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: quotationApi.deleteQuotationSub,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["quotations"] });
-    },
+    onSuccess: () =>
+      invalidateQueryKeys(queryClient, [
+        ["quotations"],
+        ["quotation"],
+        ["rev-quotations"],
+      ]),
   });
 }
 
@@ -124,10 +145,11 @@ export function useRevQuotationsQuery(quotationId, page = 1, search = "", year =
 }
 
 export function useRevQuotationQuery(id, enabled = true) {
+  const normalizedId = id?.toString() || "";
   return useQuery({
-    queryKey: ["rev-quotation", id],
+    queryKey: ["rev-quotation", normalizedId],
     queryFn: () => quotationApi.getRevQuotationById(id),
-    enabled: !!id && enabled,
+    enabled: !!normalizedId && enabled,
     staleTime: 1000 * 60 * 5,
     refetchOnWindowFocus: false,
     retry: 1,
@@ -138,11 +160,13 @@ export function useCreateRevQuotationMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: quotationApi.createRevQuotation,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["quotations"] });
-      queryClient.invalidateQueries({ queryKey: ["rev-quotations"] });
-      queryClient.invalidateQueries({ queryKey: ["rev-quotation"] });
-    },
+    onSuccess: () =>
+      invalidateQueryKeys(queryClient, [
+        ["quotations"],
+        ["quotation"],
+        ["rev-quotations"],
+        ["rev-quotation"],
+      ]),
   });
 }
 
@@ -150,11 +174,14 @@ export function useUpdateRevQuotationMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, data }) => quotationApi.updateRevQuotation(id, data),
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: ["quotations"] });
-      queryClient.invalidateQueries({ queryKey: ["rev-quotations"] });
-      queryClient.invalidateQueries({ queryKey: ["rev-quotation", variables.id] });
-    },
+    onSuccess: (_, variables) =>
+      invalidateQueryKeys(queryClient, [
+        ["quotations"],
+        ["quotation"],
+        ["rev-quotations"],
+        ["rev-quotation", variables.id?.toString()],
+        ...projectRelatedKeys,
+      ]),
   });
 }
 
@@ -162,11 +189,13 @@ export function useDeleteRevQuotationMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: quotationApi.deleteRevQuotation,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["quotations"] });
-      queryClient.invalidateQueries({ queryKey: ["rev-quotations"] });
-      queryClient.invalidateQueries({ queryKey: ["rev-quotation"] });
-    },
+    onSuccess: () =>
+      invalidateQueryKeys(queryClient, [
+        ["quotations"],
+        ["quotation"],
+        ["rev-quotations"],
+        ["rev-quotation"],
+      ]),
   });
 }
 
@@ -174,11 +203,14 @@ export function useUpdateRevQuotationStatusMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, status }) => quotationApi.updateRevQuotationStatus(id, status),
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: ["quotations"] });
-      queryClient.invalidateQueries({ queryKey: ["rev-quotations"] });
-      queryClient.invalidateQueries({ queryKey: ["rev-quotation", variables.id] });
-    },
+    onSuccess: (_, variables) =>
+      invalidateQueryKeys(queryClient, [
+        ["quotations"],
+        ["quotation"],
+        ["rev-quotations"],
+        ["rev-quotation", variables.id?.toString()],
+        ...projectRelatedKeys,
+      ]),
   });
 }
 
@@ -186,10 +218,13 @@ export function useDeleteRevQuotationSubMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: quotationApi.deleteRevQuotationSub,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["quotations"] });
-      queryClient.invalidateQueries({ queryKey: ["rev-quotations"] });
-    },
+    onSuccess: () =>
+      invalidateQueryKeys(queryClient, [
+        ["quotations"],
+        ["quotation"],
+        ["rev-quotations"],
+        ["rev-quotation"],
+      ]),
   });
 }
 
@@ -197,9 +232,14 @@ export function useApproveRevQuotationMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: quotationApi.approveRevQuotation,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["quotations"] });
-      queryClient.invalidateQueries({ queryKey: ["rev-quotations"] });
-    },
+    onSuccess: () =>
+      invalidateQueryKeys(queryClient, [
+        ["quotations"],
+        ["quotation"],
+        ["rev-quotations"],
+        ["rev-quotation"],
+        ...projectRelatedKeys,
+        ["buyer-quotation-summary"],
+      ]),
   });
 }

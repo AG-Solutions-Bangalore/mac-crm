@@ -3,6 +3,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 const DRAFT_PREFIX = "mac-crm:form-autosave:";
 const DRAFT_VERSION = 1;
 
+/** Strip ephemeral client-only `_uid` keys so baseline comparisons survive re-hydration. */
+const stripUidsJson = (value) => {
+  try {
+    const obj = typeof value === "string" ? JSON.parse(value) : value;
+    return JSON.stringify(obj, (key, val) => (key === "_uid" ? undefined : val));
+  } catch {
+    return typeof value === "string" ? value : "";
+  }
+};
+
 export const formAutosaveKey = (scope, id, userId) =>
   `${DRAFT_PREFIX}${userId ?? "anon"}:${scope}:${id ?? "new"}`;
 
@@ -74,9 +84,10 @@ export const useFormAutosaveDraft = ({
   onRestore,
   enabled = true,
   requireMatchingBaseline = true,
-  debounceMs = 900,
+  debounceMs = 150,
 }) => {
   const [lastSavedAt, setLastSavedAt] = useState(null);
+  const [hasDraft, setHasDraft] = useState(() => Boolean(readFormAutosaveDraft(storageKey)));
   const restoredRef = useRef(false);
   const suppressRef = useRef(false);
   const onRestoreRef = useRef(onRestore);
@@ -93,12 +104,39 @@ export const useFormAutosaveDraft = ({
   useEffect(() => {
     restoredRef.current = false;
     suppressRef.current = false;
+    setHasDraft(Boolean(readFormAutosaveDraft(storageKey)));
   }, [storageKey]);
 
   const clearDraft = useCallback(() => {
     suppressRef.current = true;
     clearFormAutosaveDraft(storageKey);
+    setHasDraft(false);
+    setLastSavedAt(null);
   }, [storageKey]);
+
+  const flushDraft = useCallback(() => {
+    if (suppressRef.current) return false;
+    const latest = latestRef.current;
+    if (!latest.storageKey || !latest.initialSnapshot) return false;
+    const normalizedCurrent = stripUidsJson({
+      formData: latest.formData,
+      servicesState: latest.servicesState,
+    });
+    if (normalizedCurrent === stripUidsJson(latest.initialSnapshot)) {
+      return false;
+    }
+    const saved = writeFormAutosaveDraft(latest.storageKey, {
+      baseSnapshot: latest.initialSnapshot,
+      formData: latest.formData,
+      servicesState: latest.servicesState,
+    });
+    if (saved) {
+      const now = Date.now();
+      setLastSavedAt(now);
+      setHasDraft(true);
+    }
+    return saved;
+  }, []);
 
   useEffect(() => {
     if (!enabled || !storageKey || !initialSnapshot) return;
@@ -110,26 +148,27 @@ export const useFormAutosaveDraft = ({
       return;
     }
 
+    const normalizedBaseline = stripUidsJson(initialSnapshot);
     if (
       requireMatchingBaseline &&
       draft.baseSnapshot &&
-      draft.baseSnapshot !== initialSnapshot
+      stripUidsJson(draft.baseSnapshot) !== normalizedBaseline
     ) {
       // Server data changed since this draft was written. Never clobber it.
       return;
     }
 
-    const draftSnapshot = JSON.stringify({
+    const draftSnapshot = stripUidsJson({
       formData: draft.formData,
       servicesState: draft.servicesState,
     });
-    const currentSnapshot = JSON.stringify({
+    const currentSnapshot = stripUidsJson({
       formData: latestRef.current.formData,
       servicesState: latestRef.current.servicesState,
     });
 
     if (
-      draftSnapshot === initialSnapshot ||
+      draftSnapshot === normalizedBaseline ||
       draftSnapshot === currentSnapshot
     ) {
       clearFormAutosaveDraft(storageKey);
@@ -140,6 +179,7 @@ export const useFormAutosaveDraft = ({
     try {
       onRestoreRef.current?.(draft);
       setLastSavedAt(draft.savedAt || Date.now());
+      setHasDraft(true);
     } catch {
       /* keep the form usable even if the draft is malformed */
       return;
@@ -149,7 +189,12 @@ export const useFormAutosaveDraft = ({
 
   useEffect(() => {
     if (!enabled || !storageKey || !initialSnapshot) return;
-    if (JSON.stringify({ formData, servicesState }) === initialSnapshot) return;
+    if (
+      stripUidsJson({ formData, servicesState }) ===
+      stripUidsJson(initialSnapshot)
+    ) {
+      return;
+    }
 
     suppressRef.current = false;
 
@@ -160,7 +205,10 @@ export const useFormAutosaveDraft = ({
         formData,
         servicesState,
       });
-      if (saved) setLastSavedAt(Date.now());
+      if (saved) {
+        setLastSavedAt(Date.now());
+        setHasDraft(true);
+      }
     }, debounceMs);
 
     return () => clearTimeout(timer);
@@ -177,22 +225,7 @@ export const useFormAutosaveDraft = ({
     if (!enabled || !storageKey) return;
 
     const flush = () => {
-      if (suppressRef.current) return;
-      const latest = latestRef.current;
-      if (!latest.initialSnapshot) return;
-      if (
-        JSON.stringify({
-          formData: latest.formData,
-          servicesState: latest.servicesState,
-        }) === latest.initialSnapshot
-      ) {
-        return;
-      }
-      writeFormAutosaveDraft(latest.storageKey, {
-        baseSnapshot: latest.initialSnapshot,
-        formData: latest.formData,
-        servicesState: latest.servicesState,
-      });
+      flushDraft();
     };
 
     const handleVisibility = () => {
@@ -203,13 +236,15 @@ export const useFormAutosaveDraft = ({
     window.addEventListener("pagehide", flush);
     document.addEventListener("visibilitychange", handleVisibility);
     return () => {
+      // Flush on route unmount as well unless clearDraft() suppressed it after Save/Reset
+      flush();
       window.removeEventListener("beforeunload", flush);
       window.removeEventListener("pagehide", flush);
       document.removeEventListener("visibilitychange", handleVisibility);
     };
-  }, [enabled, storageKey]);
+  }, [enabled, storageKey, flushDraft]);
 
-  return { lastSavedAt, clearDraft };
+  return { lastSavedAt, hasDraft, clearDraft, flushDraft };
 };
 
 export default useFormAutosaveDraft;

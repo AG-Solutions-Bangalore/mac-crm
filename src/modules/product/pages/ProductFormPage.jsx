@@ -16,6 +16,7 @@ import { useActiveServicesQuery } from "../../service/hooks/useService";
 import { useActiveCategoriesQuery } from "../../category/hooks/useCategory";
 import { useActiveBrandsQuery } from "../../brand/hooks/useBrand";
 import MemoizedSelect from "@/components/common/memoized-select";
+import { resetPersistedPage } from "@/hooks/usePersistedPage";
 
 const ProductFormPage = () => {
   const { id } = useParams();
@@ -116,6 +117,7 @@ const ProductFormPage = () => {
         toast.success("Product updated successfully");
       } else {
         await createProductMutation.mutateAsync(payload);
+        resetPersistedPage("/product-list");
         toast.success("Product created successfully");
       }
       navigate("/product-list");

@@ -32,20 +32,13 @@ const ProductListPage = () => {
 
   const { data: servicesData } = useActiveServicesQuery();
   const services = servicesData?.data || [];
-  const selectedService = services.find(
-    (service) => service.id?.toString() === serviceFilter
-  );
-  // Combine typed text + selected service so the backend loose pre-filter gets
-  // both tokens; client-side hybrid filter then narrows precisely.
-  const effectiveSearch =
-    serviceFilter === "all"
-      ? searchTerm
-      : `${searchTerm} ${selectedService?.service_name || ""}`.trim();
 
   const { data: responseData, isLoading, isFetching, isError, refetch } = useProductsQuery(
     page,
-    effectiveSearch,
-    statusFilter
+    searchTerm,
+    statusFilter,
+    serviceFilter,
+    50
   );
 
   const paginationData = responseData?.data;
@@ -59,7 +52,7 @@ const ProductListPage = () => {
         (r) =>
           matchesProductSearch(r, searchTerm) &&
           (serviceFilter === "all" ||
-            r.service_name?.toString() === serviceFilter)
+            r.service_id?.toString() === serviceFilter)
       ),
     [backendList, searchTerm, serviceFilter]
   );
@@ -182,7 +175,6 @@ const ProductListPage = () => {
               value={serviceFilter}
               onValueChange={(val) => {
                 setServiceFilter(val);
-                setSearchTerm("");
                 setPage(1);
               }}
             >
@@ -226,7 +218,6 @@ const ProductListPage = () => {
         searchValue={searchTerm}
         onSearchChange={(val) => {
           setSearchTerm(val);
-          if (serviceFilter !== "all") setServiceFilter("all");
           setPage(1);
         }}
         addButton={{

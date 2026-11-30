@@ -4,6 +4,172 @@ const REV_QUOTATION_PREFIX = "mac-crm:rev-quotation-pending-services:";
 export const quotationPendingKey = (id) => `${QUOTATION_PREFIX}${id}`;
 export const revQuotationPendingKey = (id) => `${REV_QUOTATION_PREFIX}${id}`;
 
+let uidCounter = 0;
+
+/** Generate a stable client-side key for React rendering of nested blocks. */
+export const createUid = (prefix = "item") =>
+  `${prefix}_${Date.now()}_${++uidCounter}_${Math.random().toString(36).slice(2, 7)}`;
+
+export const createEmptyProductRow = () => ({
+  _uid: createUid("prod"),
+  id: null,
+  productId: "",
+  price: 0,
+  quantity: 1,
+  status: "Pending",
+  notes: "",
+});
+
+export const createEmptyAreaBlock = () => ({
+  _uid: createUid("area"),
+  areaId: "",
+  products: [createEmptyProductRow()],
+});
+
+export const createEmptyFloorBlock = () => ({
+  _uid: createUid("flr"),
+  floorId: "",
+  areas: [createEmptyAreaBlock()],
+});
+
+export const createEmptyServiceBlock = () => ({
+  _uid: createUid("srv"),
+  serviceId: "",
+  floors: [createEmptyFloorBlock()],
+});
+
+export const createDefaultServicesState = () => [createEmptyServiceBlock()];
+
+/** Ensure every node in servicesState carries a stable _uid and normalized notes field. */
+export const ensureServicesUids = (servicesList = []) =>
+  (servicesList || []).map((srv) => ({
+    ...srv,
+    _uid: srv._uid || createUid("srv"),
+    floors: (srv.floors || []).map((flr) => ({
+      ...flr,
+      _uid: flr._uid || createUid("flr"),
+      areas: (flr.areas || []).map((area) => ({
+        ...area,
+        _uid: area._uid || createUid("area"),
+        products: (area.products || []).map((prod) => ({
+          ...prod,
+          _uid: prod._uid || createUid("prod"),
+          notes: prod.notes ?? "",
+        })),
+      })),
+    })),
+  }));
+
+export const serviceBlockHasSelectedProducts = (srv) =>
+  Boolean(
+    srv?.floors?.some((flr) =>
+      flr?.areas?.some((area) =>
+        area?.products?.some((prod) => Boolean(prod?.productId))
+      )
+    )
+  );
+
+/** Pure immutable update of a single field inside nested Services -> Floors -> Areas -> Products. */
+export const applyNestedServiceFieldChange = (
+  prevServices,
+  {
+    serviceIndex,
+    floorIndex = null,
+    areaIndex = null,
+    productIndex = null,
+    field,
+    value,
+    resolvePrice = null,
+    clearProductsOnServiceChange = true,
+  }
+) =>
+  (prevServices || []).map((srv, sIdx) => {
+    if (sIdx !== serviceIndex) return srv;
+
+    if (productIndex !== null) {
+      return {
+        ...srv,
+        floors: srv.floors.map((flr, fIdx) => {
+          if (fIdx !== floorIndex) return flr;
+          return {
+            ...flr,
+            areas: flr.areas.map((area, aIdx) => {
+              if (aIdx !== areaIndex) return area;
+              return {
+                ...area,
+                products: area.products.map((prod, pIdx) => {
+                  if (pIdx !== productIndex) return prod;
+                  const nextProd = { ...prod, [field]: value };
+                  if (field === "productId" && typeof resolvePrice === "function") {
+                    const price = resolvePrice(value);
+                    if (price !== undefined && price !== null) {
+                      nextProd.price = price;
+                    }
+                  }
+                  return nextProd;
+                }),
+              };
+            }),
+          };
+        }),
+      };
+    }
+
+    if (areaIndex !== null) {
+      return {
+        ...srv,
+        floors: srv.floors.map((flr, fIdx) => {
+          if (fIdx !== floorIndex) return flr;
+          return {
+            ...flr,
+            areas: flr.areas.map((area, aIdx) =>
+              aIdx === areaIndex ? { ...area, areaId: value } : area
+            ),
+          };
+        }),
+      };
+    }
+
+    if (floorIndex !== null) {
+      return {
+        ...srv,
+        floors: srv.floors.map((flr, fIdx) =>
+          fIdx === floorIndex ? { ...flr, floorId: value } : flr
+        ),
+      };
+    }
+
+    return {
+      ...srv,
+      serviceId: value,
+      floors: clearProductsOnServiceChange
+        ? srv.floors.map((flr) => ({
+            ...flr,
+            areas: flr.areas.map((area) => ({
+              ...area,
+              products: area.products.map((prod) => ({
+                ...prod,
+                productId: "",
+                price: 0,
+              })),
+            })),
+          }))
+        : srv.floors,
+    };
+  });
+
+/** Compare submitted subs count against API-returned subs (when the response includes them). */
+export const verifySavedSubsIntegrity = (sentSubs = [], response) => {
+  const payload = response?.data?.data || response?.data || response;
+  const returnedSubs = Array.isArray(payload?.subs) ? payload.subs : null;
+  if (!returnedSubs) return { ok: true, sentCount: sentSubs.length, returnedCount: null };
+  return {
+    ok: returnedSubs.length >= sentSubs.length,
+    sentCount: sentSubs.length,
+    returnedCount: returnedSubs.length,
+  };
+};
+
 const productRowHasData = (product) =>
   Boolean(product.productId) ||
   Boolean(product.notes) ||
@@ -202,4 +368,67 @@ export const clearPendingServiceBlocks = (key) => {
   } catch {
     return;
   }
+};
+
+/**
+ * Finds the first missing required selection in `servicesState` and returns
+ * `{ field, message }` so the form can scroll, highlight, and focus it directly.
+ */
+export const findFirstIncompleteServiceField = (
+  servicesState = [],
+  emptyMessage = "Please add at least one complete Service, Floor, Area, and Product item before saving."
+) => {
+  for (let s = 0; s < (servicesState || []).length; s++) {
+    const srv = servicesState[s];
+    if (!srv?.serviceId) {
+      return {
+        field: `service-${s}`,
+        message: `Please select a Service in Service block #${s + 1}`,
+      };
+    }
+    for (let f = 0; f < (srv.floors || []).length; f++) {
+      const floor = srv.floors[f];
+      if (!floor?.floorId) {
+        return {
+          field: `floor-${s}-${f}`,
+          message: `Please select a Floor under Service block #${s + 1}, floor block #${f + 1}`,
+        };
+      }
+      for (let a = 0; a < (floor.areas || []).length; a++) {
+        const area = floor.areas[a];
+        if (!area?.areaId) {
+          return {
+            field: `area-${s}-${f}-${a}`,
+            message: `Please select an Area under Service block #${s + 1}, Floor block #${f + 1}, area block #${a + 1}`,
+          };
+        }
+        for (let p = 0; p < (area.products || []).length; p++) {
+          const prod = area.products[p];
+          if (!prod?.productId) {
+            return {
+              field: `product-${s}-${f}-${a}-${p}`,
+              message: `Please select a Product under Service #${s + 1} ➔ Floor #${f + 1} ➔ Area #${a + 1}, product #${p + 1}`,
+            };
+          }
+        }
+      }
+    }
+  }
+  return {
+    field: "line-items",
+    message: emptyMessage,
+  };
+};
+
+/**
+ * Translates raw backend sub validation errors (such as "At least one Sub is Required.")
+ * into an actionable field-level message and target `data-error-field` to focus.
+ */
+export const getFriendlySaveError = (error, servicesState, fallback) => {
+  const rawMsg = error?.response?.data?.message || error?.message || fallback;
+  if (typeof rawMsg === "string" && /\bsub\b/i.test(rawMsg)) {
+    const issue = findFirstIncompleteServiceField(servicesState);
+    return { message: issue.message, focusField: issue.field };
+  }
+  return { message: rawMsg || fallback, focusField: null };
 };

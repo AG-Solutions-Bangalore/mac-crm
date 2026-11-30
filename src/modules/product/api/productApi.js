@@ -1,10 +1,11 @@
 import apiClient from "@/api/apiClient";
 
 export const productApi = {
-  getProducts: async (page = 1, search = "", status = "all") => {
-    const params = new URLSearchParams({ page: String(page) });
+  getProducts: async (page = 1, search = "", status = "all", serviceId = "all", perPage = 50) => {
+    const params = new URLSearchParams({ page: String(page), per_page: String(perPage) });
     if (search) params.set("search", search);
     if (status && status !== "all") params.set("filter", status);
+    if (serviceId && serviceId !== "all") params.set("service_id", String(serviceId));
     const response = await apiClient.get(`/product?${params.toString()}`);
     return response.data;
   },
