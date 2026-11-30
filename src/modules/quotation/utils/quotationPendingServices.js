@@ -432,3 +432,170 @@ export const getFriendlySaveError = (error, servicesState, fallback) => {
   }
   return { message: rawMsg || fallback, focusField: null };
 };
+
+const buildLineSignature = (srv, floor, area, prod) =>
+  JSON.stringify([
+    srv?.serviceId?.toString() || "",
+    floor?.floorId?.toString() || "",
+    area?.areaId?.toString() || "",
+    prod?.productId?.toString() || "",
+    Number(prod?.price) || 0,
+    Number(prod?.quantity) || 0,
+    (prod?.notes || "").trim(),
+  ]);
+
+/** Indexes server-confirmed line items from `initialSnapshot` for Orange vs Green row status. */
+export const buildSavedLineLookup = (initialSnapshot) => {
+  const byId = new Map();
+  const byUid = new Map();
+  const signatures = new Set();
+  if (!initialSnapshot) return { byId, byUid, signatures };
+  try {
+    const parsed =
+      typeof initialSnapshot === "string"
+        ? JSON.parse(initialSnapshot)
+        : initialSnapshot;
+    const services = Array.isArray(parsed?.servicesState)
+      ? parsed.servicesState
+      : [];
+    services.forEach((srv) => {
+      (srv?.floors || []).forEach((floor) => {
+        (floor?.areas || []).forEach((area) => {
+          (area?.products || []).forEach((prod) => {
+            if (!srv?.serviceId || !floor?.floorId || !area?.areaId || !prod?.productId) {
+              return;
+            }
+            const sig = buildLineSignature(srv, floor, area, prod);
+            if (prod.id !== null && prod.id !== undefined && prod.id !== "") {
+              byId.set(String(prod.id), sig);
+            }
+            if (prod._uid) {
+              byUid.set(String(prod._uid), sig);
+            }
+            signatures.add(sig);
+          });
+        });
+      });
+    });
+  } catch {
+    /* ignore malformed snapshot */
+  }
+  return { byId, byUid, signatures };
+};
+
+/** Returns true (Green) only when the line item is complete and matches the last CRM-saved baseline. */
+export const isLineItemSavedInCrm = ({
+  isEdit = true,
+  savedLookup,
+  srv,
+  floor,
+  area,
+  prod,
+}) => {
+  if (!isEdit) return false;
+  if (!savedLookup) return false;
+  if (!srv?.serviceId || !floor?.floorId || !area?.areaId || !prod?.productId) {
+    return false;
+  }
+  const currentSig = buildLineSignature(srv, floor, area, prod);
+  if (prod.id !== null && prod.id !== undefined && prod.id !== "") {
+    if (savedLookup.byId.has(String(prod.id))) {
+      return savedLookup.byId.get(String(prod.id)) === currentSig;
+    }
+  }
+  if (prod._uid && savedLookup.byUid.has(String(prod._uid))) {
+    return savedLookup.byUid.get(String(prod._uid)) === currentSig;
+  }
+  return Boolean(savedLookup.signatures?.has(currentSig));
+};
+
+export const extractSubsFromResponse = (response) => {
+  const payload = response?.data?.data || response?.data || response;
+  return Array.isArray(payload?.subs) ? payload.subs : null;
+};
+
+/**
+ * Matches server-returned `subs` back onto newly-saved product rows (without `id`)
+ * using their `(serviceId, floorId, areaId, productId)` signature + `_uid` so
+ * incomplete rows or concurrent edits typed during the request stay untouched.
+ */
+export const patchMissingSubIdsByUid = (sanitizedServices = [], serverSubs = []) => {
+  const claimedIds = new Set();
+  (sanitizedServices || []).forEach((srv) =>
+    (srv.floors || []).forEach((flr) =>
+      (flr.areas || []).forEach((area) =>
+        (area.products || []).forEach((p) => {
+          if (p.id !== null && p.id !== undefined && p.id !== "") {
+            claimedIds.add(String(p.id));
+          }
+        })
+      )
+    )
+  );
+
+  const uidToDbId = new Map();
+  const pickServerSubId = (srv, flr, area, prod) => {
+    const sId = srv?.serviceId?.toString() || "";
+    const fId = flr?.floorId?.toString() || "";
+    const aId = area?.areaId?.toString() || "";
+    const pId = prod?.productId?.toString() || "";
+    for (const sub of serverSubs || []) {
+      const dbId = sub?.id;
+      if (!dbId || claimedIds.has(String(dbId))) continue;
+      const subS = (sub.quotation_sub_service_id ?? sub.project_sub_service_id ?? sub.sub_service_id ?? sub.service_id)?.toString() || "";
+      const subF = (sub.quotation_sub_floor_id ?? sub.project_sub_floor_id ?? sub.sub_floor_id ?? sub.floor_id)?.toString() || "";
+      const subA = (sub.quotation_sub_area_id ?? sub.project_sub_area_id ?? sub.sub_area_id ?? sub.area_id)?.toString() || "";
+      const subP = (sub.quotation_sub_product_id ?? sub.project_sub_product_id ?? sub.sub_product_id ?? sub.product_id)?.toString() || "";
+      if (subS === sId && subF === fId && subA === aId && subP === pId) {
+        claimedIds.add(String(dbId));
+        return dbId;
+      }
+    }
+    return null;
+  };
+
+  const patchedSanitized = (sanitizedServices || []).map((srv) => ({
+    ...srv,
+    floors: (srv.floors || []).map((flr) => ({
+      ...flr,
+      areas: (flr.areas || []).map((area) => ({
+        ...area,
+        products: (area.products || []).map((prod) => {
+          if (prod.id !== null && prod.id !== undefined && prod.id !== "") {
+            return prod;
+          }
+          const dbId = pickServerSubId(srv, flr, area, prod);
+          if (dbId && prod._uid) {
+            uidToDbId.set(String(prod._uid), dbId);
+            return { ...prod, id: dbId };
+          }
+          return prod;
+        }),
+      })),
+    })),
+  }));
+
+  const mergeIntoLatest = (latestServices = []) => {
+    if (uidToDbId.size === 0) return latestServices;
+    let changed = false;
+    const next = (latestServices || []).map((srv) => ({
+      ...srv,
+      floors: (srv.floors || []).map((flr) => ({
+        ...flr,
+        areas: (flr.areas || []).map((area) => ({
+          ...area,
+          products: (area.products || []).map((prod) => {
+            if (!prod._uid || prod.id) return prod;
+            const dbId = uidToDbId.get(String(prod._uid));
+            if (!dbId) return prod;
+            changed = true;
+            return { ...prod, id: dbId };
+          }),
+        })),
+      })),
+    }));
+    return changed ? next : latestServices;
+  };
+
+  return { patchedSanitized, mergeIntoLatest };
+};

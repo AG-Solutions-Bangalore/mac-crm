@@ -188,26 +188,26 @@ const ProjectListPage = () => {
 
   const pendingQuery = useProjectsQuery(
     page,
-    searchTerm,
+    selectedBuyer || searchTerm,
     "Pending",
     yearFilter,
     statusFilter === "Pending"
   );
   const allQuery = useAllProjectsQuery(
     page,
-    searchTerm,
+    selectedBuyer || searchTerm,
     yearFilter,
     statusFilter === "All"
   );
   const ongoingQuery = useOngoingProjectsQuery(
     page,
-    searchTerm,
+    selectedBuyer || searchTerm,
     yearFilter,
     statusFilter === "Ongoing"
   );
   const completedQuery = useCompleteProjectsQuery(
     page,
-    searchTerm,
+    selectedBuyer || searchTerm,
     yearFilter,
     statusFilter === "Completed"
   );
@@ -260,15 +260,6 @@ const ProjectListPage = () => {
             );
           })
         : searchedList;
-
-  const filteredProjectList = useMemo(() => {
-    if (!selectedBuyer) return projectList;
-    const target = selectedBuyer.trim().toLowerCase();
-    return projectList.filter((item) => {
-      const name = String(item.buyer_name || "").trim().toLowerCase();
-      return name === target;
-    });
-  }, [projectList, selectedBuyer]);
 
   const isOngoingTab = normalizeProjectStatus(statusFilter) === "ongoing";
   const isCompletedTab = normalizeProjectStatus(statusFilter) === "completed";
@@ -815,7 +806,7 @@ const ProjectListPage = () => {
             </Select>
           </div>
         }
-        data={filteredProjectList}
+        data={projectList}
         columns={columns}
         searchPlaceholder="Search Projects..."
         pageSize={50}
@@ -824,10 +815,10 @@ const ProjectListPage = () => {
           setSearchTerm(val);
           setPage(1);
         }}
-        backendPagination={selectedBuyer ? false : (statusFilter === "Pending" ? true : isPaginated)}
-        page={isPaginated ? currentPage : 1}
-        totalPages={isPaginated ? lastPage : 1}
-        totalRecords={selectedBuyer ? filteredProjectList.length : (isPaginated ? total : projectList.length)}
+        backendPagination={true}
+        page={currentPage}
+        totalPages={lastPage}
+        totalRecords={total}
         onPageChange={setPage}
       />
 

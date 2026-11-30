@@ -21,6 +21,9 @@ import {
   useGetProductsForQuotationQuery,
   useDeleteRevQuotationSubMutation,
 } from "../hooks/useQuotation";
+import { quotationApi } from "../api/quotationApi";
+import { invalidateQueryKeys } from "@/lib/query-client";
+import { useServerFirstAutoSave } from "@/hooks/useServerFirstAutoSave";
 import { useActiveBuyersQuery } from "../../buyer/hooks/useBuyer";
 import { useActivePropertiesQuery } from "../../property/hooks/useProperty";
 import { useActiveServicesQuery, useCreateServiceMutation } from "../../service/hooks/useService";
@@ -37,7 +40,7 @@ import MemoizedSelect from "@/components/common/memoized-select";
 import SelectWithAdd from "@/components/common/select-with-add";
 import ConfirmDialog from "@/components/common/confirm-dialog";
 import UnsavedChangesDialog from "@/components/common/unsaved-changes-dialog";
-import AutosaveHint from "@/components/common/autosave-hint";
+import AutosaveHint, { LineItemSaveDot } from "@/components/common/autosave-hint";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import { resetPersistedPage } from "@/hooks/usePersistedPage";
 import {
@@ -48,6 +51,7 @@ import ImportQuotationDialog from "../components/ImportQuotationDialog";
 import { QuickNameDialog, ProductQuickAddDialog, ServiceQuickAddDialog } from "../components/MasterQuickAddDialogs";
 import {
   applyNestedServiceFieldChange,
+  buildSavedLineLookup,
   clearPendingServiceBlocks,
   createDefaultServicesState,
   createEmptyAreaBlock,
@@ -60,6 +64,7 @@ import {
   getFriendlySaveError,
   hasAnyServiceData,
   hasIncompleteServicesEntries,
+  isLineItemSavedInCrm,
   loadPendingServiceBlocks,
   mergePendingServiceBlocks,
   revQuotationPendingKey,
@@ -246,7 +251,10 @@ const RevQuotationFormPage = () => {
   const { id: parentId, revId } = useParams();
   const [searchParams] = useSearchParams();
   const fromRevId = searchParams.get("fromRev");
+  const [autoCreatedRevId, setAutoCreatedRevId] = useState("");
+  const effectiveRevId = revId || autoCreatedRevId;
   const isEdit = Boolean(revId);
+  const effectiveIsEdit = Boolean(effectiveRevId);
   const navigate = useNavigate();
   const user = useSelector((state) => state.auth?.user);
   const isRestrictedUser = Number(user?.user_type) === 4;
@@ -292,6 +300,7 @@ const RevQuotationFormPage = () => {
     revDefaultsAppliedRef.current = false;
     parentHydratedRef.current = false;
     hydratedRevKeyRef.current = null;
+    if (revId) setAutoCreatedRevId("");
   }, [isEdit, revId, fromRevId, parentId]);
 
   const handleApplyImport = ({ nestedState, serviceIds, categoryIds }) => {
@@ -779,7 +788,9 @@ const RevQuotationFormPage = () => {
         quotation_category_id: rev.quotation_category_id || "",
         quotation_service_id: rev.quotation_service_id || "",
         quotation_remarks: rev.quotation_remarks || "",
-        quotation_status: "Pending",
+        quotation_status: isEdit
+          ? rev.quotation_status || "Pending"
+          : "Pending",
         quotation_booing_confirmation:
           rev.quotation_booing_confirmation ??
           rev.quotation_booking_confirmation ??
@@ -873,6 +884,11 @@ const RevQuotationFormPage = () => {
     () => JSON.stringify({ formData, servicesState }),
     [formData, servicesState]
   );
+
+  const savedLineLookup = useMemo(
+    () => buildSavedLineLookup(initialSnapshot),
+    [initialSnapshot]
+  );
   // Create mode me sirf line-item changes prompt karte hain; Basic Details
   // (Lead/Property/dates) akela ho to bina popup ke leave kar sakte hain.
   const initialServicesSnapshot = useMemo(() => {
@@ -893,10 +909,10 @@ const RevQuotationFormPage = () => {
     () =>
       formAutosaveKey(
         "rev-quotation",
-        isEdit ? revId : fromRevId ? `parent-${parentId}-from-${fromRevId}` : `parent-${parentId}`,
+        effectiveRevId || (fromRevId ? `parent-${parentId}-from-${fromRevId}` : `parent-${parentId}`),
         user?.id
       ),
-    [isEdit, revId, fromRevId, parentId, user?.id]
+    [effectiveRevId, fromRevId, parentId, user?.id]
   );
 
   const { lastSavedAt, hasDraft, clearDraft, flushDraft } = useFormAutosaveDraft({
@@ -917,9 +933,135 @@ const RevQuotationFormPage = () => {
     },
   });
 
+  // Resolve the newest revision under this parent. Used when the create
+  // response does not echo the new id, so the next save UPDATES that revision
+  // instead of POSTing another revision on every added product.
+  const resolveLatestRevId = async () => {
+    const pid = parentId || formData.quotation_id;
+    if (!pid) return "";
+    try {
+      const listRes = await quotationApi.getRevQuotations(pid, 1, "", "all");
+      const revisions = listRes?.data?.data || [];
+      let newestId = 0;
+      revisions.forEach((rev) => {
+        const rid = Number(rev?.id);
+        if (Number.isFinite(rid) && rid > newestId) newestId = rid;
+      });
+      const baseId = Number(fromRevId || revId || 0);
+      return newestId > baseId ? String(newestId) : "";
+    } catch {
+      return "";
+    }
+  };
+
+  const {
+    serverStatus,
+    serverSavedAt,
+    serverError,
+    resetAutoSaveState,
+  } = useServerFirstAutoSave({
+    enabled:
+      (isEdit || fromRevId
+        ? Boolean(revQuotationData?.data)
+        : Boolean(
+            parentQuotationData?.data && categoriesData?.data && servicesData?.data
+          )) && !isLocked,
+    isBusy: isSubmitting,
+    recordId: effectiveRevId,
+    formData,
+    servicesState,
+    initialSnapshot,
+    setInitialSnapshot,
+    setServicesState,
+    canSyncToServer: () => {
+      const totalM =
+        (Number(formData.quotation_booing_confirmation) || 0) +
+        (Number(formData.quotation_hardware) || 0) +
+        (Number(formData.quotation_installation) || 0);
+      const disc = Number(formData.quotation_discount_pct);
+      const validDisc =
+        formData.quotation_discount_pct === "" ||
+        (Number.isFinite(disc) && disc >= 0 && disc <= 100);
+      return Boolean(
+        (parentId || formData.quotation_id) &&
+          formData.quotation_buyer_id &&
+          formData.quotation_property_id &&
+          formData.quotation_category_id &&
+          formData.quotation_service_id &&
+          totalM === 100 &&
+          validDisc
+      );
+    },
+    buildSyncPayload: () => {
+      const sanitizedServices = sanitizeServicesState(servicesState);
+      return {
+        payload: buildRevPayload(sanitizedServices),
+        sanitizedServices,
+        formSnapshot: { ...formData },
+      };
+    },
+    syncCreate: (payload) => quotationApi.createRevQuotation(payload),
+    syncUpdate: (targetId, payload) =>
+      quotationApi.updateRevQuotation(targetId, payload),
+    fetchFreshById: (targetId) => quotationApi.getRevQuotationById(targetId),
+    // Some create responses don't echo the new revision ID. Resolve the newest
+    // revision for this parent so following auto-saves UPDATE it instead of
+    // POSTing a fresh revision on every added product.
+    resolveCreatedId: () => resolveLatestRevId(),
+    getPendingReason: () => {
+      if (!formData.quotation_buyer_id || !formData.quotation_property_id) {
+        return "Select Lead & Property + 1 Product to auto-save to server · saved locally";
+      }
+      const issue = findFirstIncompleteServiceField(servicesState);
+      return `${issue.message} to auto-save to server · saved locally`;
+    },
+    onRecordCreated: (newRevId) => {
+      clearDraft();
+      setAutoCreatedRevId(newRevId);
+      const pid = parentId || formData.quotation_id;
+      if (pid) {
+        resetPersistedPage(`/quotation-list/revised/${pid}`);
+        window.history.replaceState(
+          null,
+          "",
+          `/quotation-list/revised/${pid}/edit/${newRevId}`
+        );
+      }
+    },
+    onFallbackPersist: () => flushDraft(),
+    onServerSynced: ({ savedId }) => {
+      if (!hasIncompleteServicesEntries(servicesState)) {
+        clearDraft();
+      }
+      if (savedId) {
+        clearPendingServiceBlocks(revQuotationPendingKey(savedId));
+      }
+      invalidateQueryKeys(queryClient, [
+        ["quotations"],
+        ["quotation"],
+        ["rev-quotations"],
+        ["rev-quotation"],
+        ["projects"],
+        ["projects-ongoing"],
+        ["projects-completed"],
+      ]);
+    },
+  });
+
   const handleResetPersistedData = () => {
+    resetAutoSaveState(isEdit ? revId : "");
     clearDraft();
-    if (revId) clearPendingServiceBlocks(revQuotationPendingKey(revId));
+    if (effectiveRevId) clearPendingServiceBlocks(revQuotationPendingKey(effectiveRevId));
+    setAutoCreatedRevId("");
+    if (!isEdit && parentId) {
+      window.history.replaceState(
+        null,
+        "",
+        fromRevId
+          ? `/quotation-list/revised/${parentId}/create?fromRev=${fromRevId}`
+          : `/quotation-list/revised/${parentId}/create`
+      );
+    }
     revDefaultsAppliedRef.current = false;
     parentHydratedRef.current = false;
     hydratedRevKeyRef.current = null;
@@ -1629,6 +1771,13 @@ const RevQuotationFormPage = () => {
 
   // allowPartial = true -> sirf complete line items save hote hai, adhoore discard.
   const saveRevWithoutNavigate = async ({ allowPartial = false } = {}) => {
+    // Never race a manual create against an in-flight auto-create, otherwise
+    // two revised quotations get created for the same session.
+    if (!effectiveIsEdit && serverStatus === "saving") {
+      toast.info("Auto-save is creating this revision. Please wait a moment, then save again.");
+      return false;
+    }
+
     let payload;
     let hadIncomplete = false;
 
@@ -1666,8 +1815,8 @@ const RevQuotationFormPage = () => {
     };
 
     try {
-      if (isEdit) {
-        const res = await updateRevQuotationMutation.mutateAsync({ id: revId, data: payload });
+      if (effectiveIsEdit) {
+        const res = await updateRevQuotationMutation.mutateAsync({ id: effectiveRevId, data: payload });
         const integrity = verifySavedSubsIntegrity(payload.subs, res);
         if (!integrity.ok) {
           toast.error(
@@ -1678,9 +1827,9 @@ const RevQuotationFormPage = () => {
         clearDraft();
         toast.success("Revised quotation updated successfully");
         notifySkipped();
-        persistPendingState(revId);
+        persistPendingState(effectiveRevId);
         setInitialSnapshot(snapshotKey);
-        if (!allowPartial) {
+        if (!allowPartial && isEdit) {
           hydratedRevKeyRef.current = null;
           refetch?.();
         }
@@ -1700,12 +1849,18 @@ const RevQuotationFormPage = () => {
           res?.data?.id?.toString() ||
           res?.id?.toString() ||
           "";
+        // Adopt the new revision so autosave + manual saves update it instead
+        // of creating yet another revision after this manual save.
+        const resolvedRevId = newRevId || (await resolveLatestRevId());
+        if (resolvedRevId) {
+          setAutoCreatedRevId(resolvedRevId);
+        }
         clearDraft();
         toast.success("Revised quotation created successfully");
         notifySkipped();
-        persistPendingState(newRevId);
+        persistPendingState(resolvedRevId);
         setInitialSnapshot(snapshotKey);
-        return newRevId || true;
+        return resolvedRevId || true;
       }
     } catch (error) {
       const { message, focusField } = getFriendlySaveError(
@@ -1767,7 +1922,7 @@ const RevQuotationFormPage = () => {
     try {
       const result = await saveRevWithoutNavigate({ allowPartial: false });
       if (!result) return;
-      if (!isEdit && typeof result === "string") {
+      if (!effectiveIsEdit && typeof result === "string") {
         const destinationParentId = parentId || formData.quotation_id;
         navigate(
           `/quotation-list/revised/${destinationParentId}/edit/${result}`,
@@ -2018,6 +2173,8 @@ const RevQuotationFormPage = () => {
   const activeServicesForRows = services.filter((srv) =>
     checkedServices.includes(srv.id?.toString())
   );
+
+  const isAutoCreatingRevision = !effectiveIsEdit && serverStatus === "saving";
 
   return (
     <div className="max-w-full mx-auto px-2 pb-10">
@@ -2835,6 +2992,18 @@ const RevQuotationFormPage = () => {
                                                                                 </span>
                                                                               </div>
                                                                               <div className="flex items-center gap-0.5 shrink-0">
+                                                                                {effectiveIsEdit && (
+                                                                                  <LineItemSaveDot
+                                                                                    saved={isLineItemSavedInCrm({
+                                                                                      isEdit: effectiveIsEdit,
+                                                                                      savedLookup: savedLineLookup,
+                                                                                      srv,
+                                                                                      floor,
+                                                                                      area,
+                                                                                      prod,
+                                                                                    })}
+                                                                                  />
+                                                                                )}
                                                                                 <div
                                                                                   {...prodDragProvided.dragHandleProps}
                                                                                   className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-grab active:cursor-grabbing rounded hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
@@ -3369,6 +3538,9 @@ const RevQuotationFormPage = () => {
         <div className="flex flex-wrap justify-end gap-2 mt-4 pt-4 border-t dark:border-slate-800">
           <AutosaveHint
             lastSavedAt={lastSavedAt}
+            serverStatus={serverStatus}
+            serverSavedAt={serverSavedAt}
+            serverError={serverError}
             showReset={hasDraft || snapshotKey !== initialSnapshot}
             onReset={handleResetPersistedData}
             disabled={isSubmitting || isSavingContinue}
@@ -3386,18 +3558,18 @@ const RevQuotationFormPage = () => {
             type="button"
             variant="outline"
             onClick={handleSaveAndContinue}
-            disabled={isSubmitting || isSavingContinue || isLocked}
-            title={isEdit ? "Save changes and stay on this page" : "Save revision and continue in edit mode"}
+            disabled={isSubmitting || isSavingContinue || isLocked || isAutoCreatingRevision}
+            title={effectiveIsEdit ? "Save changes and stay on this page" : "Save revision and continue in edit mode"}
           >
             {isSavingContinue ? (
               <>
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Saving...
               </>
             ) : (
-              isEdit ? "Save & Stay" : "Save & Edit"
+              effectiveIsEdit ? "Save & Stay" : "Save & Edit"
             )}
           </Button>
-          <Button type="submit" disabled={isSubmitting || isSavingContinue || isLocked}>
+          <Button type="submit" disabled={isSubmitting || isSavingContinue || isLocked || isAutoCreatingRevision}>
             {isSubmitting && !isSavingContinue ? (
               <>
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Saving...

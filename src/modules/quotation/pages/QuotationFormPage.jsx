@@ -18,6 +18,9 @@ import {
   useDeleteQuotationSubMutation,
   useUpdateQuotationFinishWorkDateMutation,
 } from "../hooks/useQuotation";
+import { quotationApi } from "../api/quotationApi";
+import { invalidateQueryKeys } from "@/lib/query-client";
+import { useServerFirstAutoSave } from "@/hooks/useServerFirstAutoSave";
 import { useActiveBuyersQuery } from "../../buyer/hooks/useBuyer";
 import { useActivePropertiesQuery } from "../../property/hooks/useProperty";
 import { useActiveServicesQuery, useCreateServiceMutation } from "../../service/hooks/useService";
@@ -36,7 +39,7 @@ import MemoizedSelect from "@/components/common/memoized-select";
 import SelectWithAdd from "@/components/common/select-with-add";
 import ConfirmDialog from "@/components/common/confirm-dialog";
 import UnsavedChangesDialog from "@/components/common/unsaved-changes-dialog";
-import AutosaveHint from "@/components/common/autosave-hint";
+import AutosaveHint, { LineItemSaveDot } from "@/components/common/autosave-hint";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import { resetPersistedPage } from "@/hooks/usePersistedPage";
 import {
@@ -46,6 +49,7 @@ import {
 import ImportQuotationDialog from "../components/ImportQuotationDialog";
 import {
   applyNestedServiceFieldChange,
+  buildSavedLineLookup,
   clearPendingServiceBlocks,
   createDefaultServicesState,
   createEmptyAreaBlock,
@@ -57,6 +61,7 @@ import {
   getFriendlySaveError,
   hasAnyServiceData,
   hasIncompleteServicesEntries,
+  isLineItemSavedInCrm,
   loadPendingServiceBlocks,
   mergePendingServiceBlocks,
   quotationPendingKey,
@@ -265,7 +270,10 @@ const createEmptyQuotationFormData = () => ({
 
 const QuotationFormPage = () => {
   const { id } = useParams();
+  const [autoCreatedId, setAutoCreatedId] = useState("");
+  const effectiveId = id || autoCreatedId;
   const isEdit = Boolean(id);
+  const effectiveIsEdit = Boolean(effectiveId);
   const navigate = useNavigate();
   const user = useSelector((state) => state.auth?.user);
   const isRestrictedUser = Number(user?.user_type) === 4;
@@ -289,6 +297,7 @@ const QuotationFormPage = () => {
 
   useEffect(() => {
     hydratedQuotationKeyRef.current = null;
+    if (id) setAutoCreatedId("");
   }, [isEdit, id]);
 
   // Buyer quick-add (single reusable SelectWithAdd + inline dialog)
@@ -508,6 +517,11 @@ const QuotationFormPage = () => {
     [formData, servicesState]
   );
 
+  const savedLineLookup = useMemo(
+    () => buildSavedLineLookup(initialSnapshot),
+    [initialSnapshot]
+  );
+
   // Create mode me sirf line-item changes prompt karte hain; Basic Details
   // (Lead/Property/dates) akela ho to bina popup ke leave kar sakte hain.
   const initialServicesSnapshot = useMemo(() => {
@@ -525,8 +539,8 @@ const QuotationFormPage = () => {
   }, [initialSnapshot, snapshotKey]);
 
   const autosaveKey = useMemo(
-    () => formAutosaveKey("quotation", isEdit ? id : "new", user?.id),
-    [isEdit, id, user?.id]
+    () => formAutosaveKey("quotation", effectiveId || "new", user?.id),
+    [effectiveId, user?.id]
   );
 
   const { lastSavedAt, hasDraft, clearDraft, flushDraft } = useFormAutosaveDraft({
@@ -543,10 +557,88 @@ const QuotationFormPage = () => {
     },
   });
 
+  const {
+    serverStatus,
+    serverSavedAt,
+    serverError,
+    resetAutoSaveState,
+  } = useServerFirstAutoSave({
+    // Create mode intentionally stays LOCAL-ONLY (useFormAutosaveDraft) so adding
+    // products never auto-creates a quotation/duplicate. Only existing quotations
+    // auto-save to the server.
+    enabled: isEdit && Boolean(fetchedData) && !hasFinishWorkDate,
+    isBusy: isSubmitting,
+    recordId: effectiveId,
+    formData,
+    servicesState,
+    initialSnapshot,
+    setInitialSnapshot,
+    setServicesState,
+    canSyncToServer: () => {
+      const totalM =
+        (Number(formData.quotation_booing_confirmation) || 0) +
+        (Number(formData.quotation_hardware) || 0) +
+        (Number(formData.quotation_installation) || 0);
+      const disc = Number(formData.quotation_discount_pct);
+      const validDisc =
+        formData.quotation_discount_pct === "" ||
+        (Number.isFinite(disc) && disc >= 0 && disc <= 100);
+      return Boolean(
+        formData.quotation_buyer_id &&
+          formData.quotation_property_id &&
+          formData.quotation_category_id &&
+          formData.quotation_service_id &&
+          totalM === 100 &&
+          validDisc
+      );
+    },
+    buildSyncPayload: () => {
+      const sanitizedServices = sanitizeServicesState(servicesState);
+      return {
+        payload: buildPayload({}, sanitizedServices),
+        sanitizedServices,
+        formSnapshot: { ...formData },
+      };
+    },
+    syncCreate: (payload) => quotationApi.createQuotation(payload),
+    syncUpdate: (targetId, payload) => quotationApi.updateQuotation(targetId, payload),
+    fetchFreshById: (targetId) => quotationApi.getQuotationById(targetId),
+    getPendingReason: () => {
+      if (!formData.quotation_buyer_id || !formData.quotation_property_id) {
+        return "Select Lead & Property + 1 Product to auto-save to server · saved locally";
+      }
+      const issue = findFirstIncompleteServiceField(servicesState);
+      return `${issue.message} to auto-save to server · saved locally`;
+    },
+    onRecordCreated: (newId) => {
+      clearDraft();
+      setAutoCreatedId(newId);
+      resetPersistedPage("/quotation-list");
+      window.history.replaceState(null, "", `/quotation-list/edit/${newId}`);
+    },
+    onFallbackPersist: () => flushDraft(),
+    onServerSynced: ({ savedId }) => {
+      if (!hasIncompleteServicesEntries(servicesState)) {
+        clearDraft();
+      }
+      if (savedId) {
+        clearPendingServiceBlocks(quotationPendingKey(savedId));
+      }
+      invalidateQueryKeys(queryClient, [
+        ["quotations"],
+        ["projects"],
+        ["buyer-quotation-summary"],
+      ]);
+    },
+  });
+
   const handleResetPersistedData = () => {
+    resetAutoSaveState(isEdit ? id : "");
     clearDraft();
+    if (effectiveId) {
+      clearPendingServiceBlocks(quotationPendingKey(effectiveId));
+    }
     if (isEdit && id) {
-      clearPendingServiceBlocks(quotationPendingKey(id));
       hydratedQuotationKeyRef.current = null;
       setResetTick((t) => t + 1);
       refetch?.();
@@ -555,6 +647,10 @@ const QuotationFormPage = () => {
       const cleanForm = createEmptyQuotationFormData();
       const cleanServices = createDefaultServicesState();
       defaultsAppliedRef.current = false;
+      setAutoCreatedId("");
+      if (!isEdit) {
+        window.history.replaceState(null, "", "/quotation-list/create");
+      }
       setFormData(cleanForm);
       setServicesState(cleanServices);
       setInitialSnapshot(JSON.stringify({ formData: cleanForm, servicesState: cleanServices }));
@@ -1205,8 +1301,8 @@ const QuotationFormPage = () => {
     };
 
     try {
-      if (isEdit) {
-        const res = await updateQuotationMutation.mutateAsync({ id, data: payload });
+      if (effectiveIsEdit) {
+        const res = await updateQuotationMutation.mutateAsync({ id: effectiveId, data: payload });
         const integrity = verifySavedSubsIntegrity(payload.subs, res);
         if (!integrity.ok) {
           toast.error(
@@ -1216,16 +1312,16 @@ const QuotationFormPage = () => {
         }
         if (formData.quotation_finish_work_date) {
           await updateQuotationFinishWorkDateMutation.mutateAsync({
-            id,
+            id: effectiveId,
             finishWorkDate: formData.quotation_finish_work_date,
           });
         }
         clearDraft();
         toast.success("Quotation updated successfully");
         notifySkipped();
-        persistPendingState(id);
+        persistPendingState(effectiveId);
         setInitialSnapshot(snapshotKey);
-        if (!allowPartial) {
+        if (!allowPartial && isEdit) {
           hydratedQuotationKeyRef.current = null;
           refetch?.();
         }
@@ -2684,23 +2780,37 @@ const QuotationFormPage = () => {
                                                 ₹{rowAmount.toLocaleString("en-IN")}
                                               </span>
                                             </div>
-                                            <Button
-                                              type="button"
-                                              variant="ghost"
-                                              size="icon"
-                                              onClick={() =>
-                                                removeProduct(
-                                                  serviceIndex,
-                                                  floorIndex,
-                                                  areaIndex,
-                                                  prodIndex,
-                                                  prod.id,
-                                                )
-                                              }
-                                              className="text-red-500 hover:text-red-700 h-7 w-7 shrink-0"
-                                            >
-                                              <Trash2 size={14} />
-                                            </Button>
+                                            <div className="flex items-center gap-1 shrink-0">
+                                              {effectiveIsEdit && (
+                                                <LineItemSaveDot
+                                                  saved={isLineItemSavedInCrm({
+                                                    isEdit: effectiveIsEdit,
+                                                    savedLookup: savedLineLookup,
+                                                    srv,
+                                                    floor,
+                                                    area,
+                                                    prod,
+                                                  })}
+                                                />
+                                              )}
+                                              <Button
+                                                type="button"
+                                                variant="ghost"
+                                                size="icon"
+                                                onClick={() =>
+                                                  removeProduct(
+                                                    serviceIndex,
+                                                    floorIndex,
+                                                    areaIndex,
+                                                    prodIndex,
+                                                    prod.id,
+                                                  )
+                                                }
+                                                className="text-red-500 hover:text-red-700 h-7 w-7 shrink-0"
+                                              >
+                                                <Trash2 size={14} />
+                                              </Button>
+                                            </div>
                                           </div>
                                         </div>
 
@@ -3197,6 +3307,10 @@ const QuotationFormPage = () => {
         <div className="flex flex-wrap justify-end gap-2 mt-4 pt-4 border-t dark:border-slate-800">
           <AutosaveHint
             lastSavedAt={lastSavedAt}
+            serverStatus={serverStatus}
+            serverSavedAt={serverSavedAt}
+            serverError={serverError}
+            localOnly={!isEdit || hasFinishWorkDate}
             showReset={hasDraft || snapshotKey !== initialSnapshot}
             onReset={handleResetPersistedData}
             disabled={isSubmitting || isSavingNew || isSavingContinue}
