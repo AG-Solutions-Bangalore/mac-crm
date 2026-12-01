@@ -2685,7 +2685,7 @@ const ProjectFormPage = () => {
                                                 isEdit: effectiveIsEdit,
                                                 savedLookup: savedLineLookup,
                                                 srv,
-                                                floor,
+                                                floor: flr,
                                                 area,
                                                 prod,
                                               })}
