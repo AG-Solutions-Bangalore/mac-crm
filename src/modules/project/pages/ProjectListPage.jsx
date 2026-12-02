@@ -2,7 +2,8 @@ import React, { useState, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { usePersistedPage } from "@/hooks/usePersistedPage";
 import { usePersistedSearch } from "@/hooks/usePersistedSearch";
-import { Edit, FileText, CalendarDays, CalendarCheck, FolderKanban, X } from "lucide-react";
+import { Edit, FileText, CalendarDays, CalendarCheck, FolderKanban, X, IndianRupee } from "lucide-react";
+import ProjectPaymentDialog from "@/modules/payment/components/ProjectPaymentDialog";
 import DataTable from "@/components/common/data-table";
 import LoadingBar from "@/components/loader/loading-bar";
 import ApiErrorPage from "@/components/api-error/api-error";
@@ -134,6 +135,14 @@ const ProjectListPage = () => {
       return "";
     }
   });
+
+  const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
+  const [paymentProject, setPaymentProject] = useState(null);
+
+  const handleOpenPaymentDialog = (project) => {
+    setPaymentProject(project);
+    setPaymentDialogOpen(true);
+  };
 
   const handleSelectBuyer = (buyerName) => {
     if (!buyerName) {
@@ -395,6 +404,16 @@ const ProjectListPage = () => {
           aria-label="View Report"
         >
           <FileText className="h-4 w-4 shrink-0" />
+        </Button>
+        <Button
+          size="icon"
+          variant="outline"
+          className="h-8 w-8 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
+          onClick={() => handleOpenPaymentDialog(p)}
+          title="Payments"
+          aria-label="Payments"
+        >
+          <IndianRupee className="h-4 w-4 shrink-0" />
         </Button>
         {isPending && (
           <Button
@@ -862,6 +881,11 @@ const ProjectListPage = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ProjectPaymentDialog
+        open={paymentDialogOpen}
+        onOpenChange={setPaymentDialogOpen}
+        project={paymentProject}
+      />
     </div>
   );
 };

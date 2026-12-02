@@ -34,6 +34,11 @@ import {
 import { useActiveBuyersQuery } from "@/modules/buyer/hooks/useBuyer";
 import { quotationApi } from "../api/quotationApi";
 import { projectApi } from "../../project/api/projectApi";
+import { paymentApi } from "@/modules/payment/api/paymentApi";
+import PaymentFields, {
+  createInitialPaymentForm,
+  validatePaymentForm,
+} from "@/modules/payment/components/PaymentFields";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSelector } from "react-redux";
 import { toast } from "sonner";
@@ -141,6 +146,11 @@ const QuotationListPage = () => {
   const [validityDate, setValidityDate] = useState("");
   const [convertDialogOpen, setConvertDialogOpen] = useState(false);
   const [convertingQuotation, setConvertingQuotation] = useState(null);
+  const [convertPaymentForm, setConvertPaymentForm] = useState(() =>
+    createInitialPaymentForm()
+  );
+  const [convertPaymentErrors, setConvertPaymentErrors] = useState({});
+  const [isConverting, setIsConverting] = useState(false);
 
   const queryClient = useQueryClient();
   // Backend only recognizes specific status (Pending, Approved, Project, Cancel).
@@ -177,11 +187,31 @@ const QuotationListPage = () => {
 
   const handleOpenConvertDialog = (quotation) => {
     setConvertingQuotation(quotation);
+    setConvertPaymentForm(createInitialPaymentForm());
+    setConvertPaymentErrors({});
     setConvertDialogOpen(true);
+  };
+
+  const handleConvertPaymentChange = (field, value) => {
+    setConvertPaymentForm((prev) => ({ ...prev, [field]: value }));
+    if (convertPaymentErrors[field]) {
+      setConvertPaymentErrors((prev) => {
+        const next = { ...prev };
+        delete next[field];
+        return next;
+      });
+    }
   };
 
   const handleConfirmConvert = async () => {
     if (!convertingQuotation) return;
+    const errors = validatePaymentForm(convertPaymentForm);
+    if (Object.keys(errors).length > 0) {
+      setConvertPaymentErrors(errors);
+      return;
+    }
+
+    setIsConverting(true);
     try {
       // 1. Fetch full quotation details with subs
       let fullQuote = convertingQuotation;
@@ -259,9 +289,29 @@ const QuotationListPage = () => {
         subs,
       };
 
-      await projectApi.createProject(projectPayload);
+      const createdProject = await projectApi.createProject(projectPayload);
 
-      // 4. Update quotation status to "Project"
+      // 4. Record initial payment against quotation_ref
+      const quotationRef =
+        createdProject?.data?.quotation_ref ||
+        createdProject?.quotation_ref ||
+        fullQuote.quotation_ref ||
+        convertingQuotation.quotation_ref ||
+        fullQuote.quotation_no ||
+        convertingQuotation.quotation_no ||
+        String(convertingQuotation.id);
+
+      await paymentApi.createPayment({
+        quotation_ref: quotationRef,
+        payment_date: convertPaymentForm.payment_date,
+        payment_type: convertPaymentForm.payment_type,
+        payment_amount: Number(convertPaymentForm.payment_amount),
+        payment_reference: String(
+          convertPaymentForm.payment_reference || ""
+        ).trim(),
+      });
+
+      // 5. Update quotation status to "Project"
       await updateStatusMutation.mutateAsync({
         id: convertingQuotation.id,
         status: "Project",
@@ -269,9 +319,12 @@ const QuotationListPage = () => {
 
       queryClient.invalidateQueries({ queryKey: ["projects"] });
       queryClient.invalidateQueries({ queryKey: ["quotations"] });
+      queryClient.invalidateQueries({ queryKey: ["payments"] });
 
       setConvertDialogOpen(false);
       setConvertingQuotation(null);
+      setConvertPaymentForm(createInitialPaymentForm());
+      setConvertPaymentErrors({});
       toast.success("Quotation converted to Project successfully");
       refetch();
     } catch (error) {
@@ -280,6 +333,8 @@ const QuotationListPage = () => {
           error.message ||
           "Failed to convert quotation to project"
       );
+    } finally {
+      setIsConverting(false);
     }
   };
 
@@ -778,19 +833,31 @@ const QuotationListPage = () => {
                 </div>
               </div>
             )}
+            <div className="space-y-3 rounded-lg border border-border p-3">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Payment Details
+              </p>
+              <PaymentFields
+                form={convertPaymentForm}
+                errors={convertPaymentErrors}
+                onChange={handleConvertPaymentChange}
+                disabled={isConverting}
+              />
+            </div>
           </div>
           <DialogFooter>
             <Button
               variant="outline"
               onClick={() => setConvertDialogOpen(false)}
+              disabled={isConverting}
             >
               Cancel
             </Button>
             <Button
               onClick={handleConfirmConvert}
-              disabled={updateStatusMutation.isPending}
+              disabled={isConverting || updateStatusMutation.isPending}
             >
-              {updateStatusMutation.isPending
+              {isConverting || updateStatusMutation.isPending
                 ? "Converting..."
                 : "Convert to Project"}
             </Button>

@@ -156,6 +156,21 @@ const RevQuotationListPage = () => {
       accessorKey: "buyer_name",
     },
     {
+      header: "Services",
+      accessorKey: "quotation_service_name",
+      cell: ({ row }) => {
+        const val =
+          row.original.quotation_service_name ||
+          row.original.quotation_category_name;
+        if (!val) return <span className="text-slate-400">-</span>;
+        return (
+          <span className="block max-w-[220px] whitespace-normal break-words text-[11px] leading-tight">
+            {val}
+          </span>
+        );
+      },
+    },
+    {
       header: "Amount (₹)",
       accessorKey: "quotation_amount",
       cell: ({ row }) => {
