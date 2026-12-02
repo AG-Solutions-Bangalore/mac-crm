@@ -67,6 +67,7 @@ import RevQuotationListPage from "@/modules/quotation/pages/RevQuotationListPage
 import RevQuotationFormPage from "@/modules/quotation/pages/RevQuotationFormPage";
 import ProjectListPage from "@/modules/project/pages/ProjectListPage";
 import ProjectFormPage from "@/modules/project/pages/ProjectFormPage";
+import PaymentListPage from "@/modules/payment/pages/PaymentListPage";
 import SalesTeamListPage from "@/modules/sales-team/pages/SalesTeamListPage";
 import SalesTeamFormPage from "@/modules/sales-team/pages/SalesTeamFormPage";
 
@@ -482,6 +483,16 @@ function AppRoutes() {
             element={
               <Suspense fallback={<LoadingBar />}>
                 <ProjectFormPage />
+              </Suspense>
+            }
+          />
+
+          {/* Payments */}
+          <Route
+            path="/payment-list"
+            element={
+              <Suspense fallback={<LoadingBar />}>
+                <PaymentListPage />
               </Suspense>
             }
           />

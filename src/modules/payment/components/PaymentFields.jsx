@@ -47,6 +47,7 @@ export const validatePaymentForm = (form) => {
     errors.payment_type = "Payment type is required";
   }
   const amount = Number(form.payment_amount);
+  const digitsOnly = String(form.payment_amount ?? "").replace(/\D/g, "");
   if (
     form.payment_amount === "" ||
     form.payment_amount === null ||
@@ -55,8 +56,24 @@ export const validatePaymentForm = (form) => {
     amount <= 0
   ) {
     errors.payment_amount = "Valid payment amount is required";
+  } else if (digitsOnly.length > 10 || amount > 9999999999) {
+    errors.payment_amount = "Payment amount cannot exceed 10 digits";
   }
   return errors;
+};
+
+const sanitizeAmountInput = (rawValue) => {
+  const raw = String(rawValue ?? "");
+  if (raw === "") return "";
+  const cleaned = raw.replace(/[^0-9.]/g, "");
+  const dotIndex = cleaned.indexOf(".");
+  if (dotIndex === -1) {
+    return cleaned.slice(0, 10);
+  }
+  const intPart = cleaned.slice(0, dotIndex);
+  const decPart = cleaned.slice(dotIndex + 1).replace(/\./g, "").slice(0, 2);
+  const maxIntLen = Math.max(0, 10 - decPart.length);
+  return `${intPart.slice(0, maxIntLen)}.${decPart}`;
 };
 
 const PaymentFields = ({ form, errors = {}, onChange, disabled = false }) => {
@@ -121,10 +138,14 @@ const PaymentFields = ({ form, errors = {}, onChange, disabled = false }) => {
           id="payment_amount"
           type="number"
           min="0"
+          max="9999999999"
+          maxLength={10}
           step="0.01"
           placeholder="Enter amount"
           value={form.payment_amount}
-          onChange={(e) => onChange("payment_amount", e.target.value)}
+          onChange={(e) =>
+            onChange("payment_amount", sanitizeAmountInput(e.target.value))
+          }
           disabled={disabled}
           aria-invalid={Boolean(errors.payment_amount)}
         />
