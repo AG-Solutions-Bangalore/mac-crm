@@ -16,7 +16,7 @@ const HEADERS = [
 
 const COL_WIDTHS = [7, 6, 12.44, 12.78, 15, 28.11, 9.66, 8.55, 10.66, 11.44, 9.33];
 
-const xml = (value) =>
+export const xml = (value) =>
   String(value ?? "")
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
@@ -37,7 +37,7 @@ const columnName = (index) => {
   return name;
 };
 
-const cellRef = (col, row) => `${columnName(col)}${row}`;
+export const cellRef = (col, row) => `${columnName(col)}${row}`;
 
 const normalizeText = (value, fallback = "-") => {
   if (value === null || value === undefined || value === "") return fallback;
@@ -102,7 +102,7 @@ const getTotalLabel = (name) => {
   return `Total ${name}`;
 };
 
-const createCell = ({ row, col, value = "", style = 0, formula, number = false }) => {
+export const createCell = ({ row, col, value = "", style = 0, formula, number = false }) => {
   const ref = cellRef(col, row);
   const styleAttr = style ? ` s="${style}"` : "";
 
@@ -313,7 +313,7 @@ const buildSheetModel = ({ items, totals = {} }) => {
   };
 };
 
-const buildRowsXml = (rows) =>
+export const buildRowsXml = (rows) =>
   [...rows.entries()]
     .sort(([a], [b]) => a - b)
     .map(([row, cells]) => `<row r="${row}">${cells.join("")}</row>`)
@@ -553,6 +553,36 @@ const createZipBlob = (files) => {
   return new Blob([concat([...localParts, centralDirectory, end])], {
     type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   });
+};
+
+export const createSingleSheetWorkbookBlob = ({
+  sheetName = "Sheet1",
+  docTitle = "Report",
+  worksheetXml,
+  stylesXml,
+}) => {
+  const workbookXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets><sheet name="${xml(sheetName)}" sheetId="1" r:id="rId1"/></sheets>
+  <calcPr calcId="124519" fullCalcOnLoad="1"/>
+</workbook>`;
+  const coreXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <dc:creator>MAC CRM</dc:creator>
+  <dc:title>${xml(docTitle)}</dc:title>
+  <dcterms:created xsi:type="dcterms:W3CDTF">${new Date().toISOString()}</dcterms:created>
+</cp:coreProperties>`;
+
+  return createZipBlob([
+    { name: "[Content_Types].xml", content: CONTENT_TYPES_XML },
+    { name: "_rels/.rels", content: ROOT_RELS_XML },
+    { name: "docProps/app.xml", content: APP_XML },
+    { name: "docProps/core.xml", content: coreXml },
+    { name: "xl/workbook.xml", content: workbookXml },
+    { name: "xl/_rels/workbook.xml.rels", content: WORKBOOK_RELS_XML },
+    { name: "xl/styles.xml", content: stylesXml },
+    { name: "xl/worksheets/sheet1.xml", content: worksheetXml },
+  ]);
 };
 
 export const createStyledQuotationWorkbook = ({ items, totals = {} }) => {
