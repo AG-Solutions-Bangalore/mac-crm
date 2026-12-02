@@ -211,4 +211,11 @@ export const projectApi = {
     );
     return response.data;
   },
+
+  getRevProjectHistory: async (quotationRefRev) => {
+    const response = await apiClient.post("/getRevProjectHistory", {
+      quotation_ref_rev: quotationRefRev,
+    });
+    return response.data;
+  },
 };

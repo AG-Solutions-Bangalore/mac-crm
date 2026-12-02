@@ -12,14 +12,19 @@ import {
   CalendarDays,
   Trash2,
   FilePlus2,
+  History,
 } from "lucide-react";
 import DataTable from "@/components/common/data-table";
 import LoadingBar from "@/components/loader/loading-bar";
 import ApiErrorPage from "@/components/api-error/api-error";
 import ToggleStatus from "@/components/toogle/status-toogle";
+import RevisionHistoryDialog, {
+  useRevisionHistory,
+} from "@/components/common/revision-history-dialog";
 import { Button } from "@/components/ui/button";
 import PageHeader from "@/components/common/page-header";
 import ConfirmDialog from "@/components/common/confirm-dialog";
+import { quotationApi } from "../api/quotationApi";
 import {
   useRevQuotationsQuery,
   useApproveRevQuotationMutation,
@@ -52,6 +57,8 @@ const RevQuotationListPage = () => {
   const [pendingApproveId, setPendingApproveId] = useState(null);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [pendingDeleteId, setPendingDeleteId] = useState(null);
+  const { openHistory: handleOpenHistory, dialogProps: historyDialogProps } =
+    useRevisionHistory(quotationApi.getRevQuotationHistory);
 
   const {
     data: responseData,
@@ -281,6 +288,17 @@ const RevQuotationListPage = () => {
               <FileText className="h-4 w-4" />
             </Button>
 
+            <Button
+              size="icon"
+              variant="outline"
+              className="text-amber-600 hover:text-amber-700 hover:bg-amber-50"
+              onClick={() => handleOpenHistory(row.original)}
+              title="View History"
+              aria-label="View History"
+            >
+              <History className="h-4 w-4" />
+            </Button>
+
             {!isLocked && !isLatestRevision && (
               <Button
                 size="icon"
@@ -434,6 +452,10 @@ const RevQuotationListPage = () => {
         title="Delete Revised Quotation"
         description="Are you sure you want to delete this revised quotation? This action cannot be undone."
         confirmText="Delete"
+      />
+      <RevisionHistoryDialog
+        {...historyDialogProps}
+        title="Revised Quotation History"
       />
     </div>
   );

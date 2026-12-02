@@ -2,8 +2,11 @@ import React, { useState, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { usePersistedPage } from "@/hooks/usePersistedPage";
 import { usePersistedSearch } from "@/hooks/usePersistedSearch";
-import { Edit, FileText, CalendarDays, CalendarCheck, FolderKanban, X, IndianRupee } from "lucide-react";
+import { Edit, FileText, CalendarDays, CalendarCheck, FolderKanban, X, IndianRupee, History } from "lucide-react";
 import ProjectPaymentDialog from "@/modules/payment/components/ProjectPaymentDialog";
+import RevisionHistoryDialog, {
+  useRevisionHistory,
+} from "@/components/common/revision-history-dialog";
 import DataTable from "@/components/common/data-table";
 import LoadingBar from "@/components/loader/loading-bar";
 import ApiErrorPage from "@/components/api-error/api-error";
@@ -39,6 +42,7 @@ import {
   isOngoingProjectStatus,
   matchesProjectTabFilter,
   normalizeProjectStatus,
+  projectApi,
 } from "../api/projectApi";
 import { useCyearQuery } from "../../quotation/hooks/useQuotation";
 import { useActiveBuyersQuery } from "@/modules/buyer/hooks/useBuyer";
@@ -121,6 +125,8 @@ const ProjectListPage = () => {
 
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
   const [paymentProject, setPaymentProject] = useState(null);
+  const { openHistory: handleOpenHistory, dialogProps: historyDialogProps } =
+    useRevisionHistory(projectApi.getRevProjectHistory);
 
   const handleOpenPaymentDialog = (project) => {
     setPaymentProject(project);
@@ -363,6 +369,16 @@ const ProjectListPage = () => {
           aria-label="Payments"
         >
           <IndianRupee className="h-4 w-4 shrink-0" />
+        </Button>
+        <Button
+          size="icon"
+          variant="outline"
+          className="h-8 w-8 text-amber-600 hover:text-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950/30"
+          onClick={() => handleOpenHistory(p)}
+          title="View History"
+          aria-label="View History"
+        >
+          <History className="h-4 w-4 shrink-0" />
         </Button>
         {isPending && (
           <Button
@@ -632,7 +648,7 @@ const ProjectListPage = () => {
     {
       header: "Actions",
       accessorKey: "actions",
-      size: 145,
+      size: 175,
       enableSorting: false,
       cell: ({ row }) => renderActions(row.original),
     },
@@ -814,6 +830,10 @@ const ProjectListPage = () => {
         open={paymentDialogOpen}
         onOpenChange={setPaymentDialogOpen}
         project={paymentProject}
+      />
+      <RevisionHistoryDialog
+        {...historyDialogProps}
+        title="Project Revision History"
       />
     </div>
   );

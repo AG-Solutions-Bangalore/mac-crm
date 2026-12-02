@@ -141,4 +141,10 @@ export const quotationApi = {
     });
     return response.data;
   },
+  getRevQuotationHistory: async (quotationRefRev) => {
+    const response = await apiClient.post("/getRevQuotationHistory", {
+      quotation_ref_rev: quotationRefRev,
+    });
+    return response.data;
+  },
 };
