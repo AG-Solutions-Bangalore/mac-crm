@@ -34,6 +34,7 @@ import {
 import { projectApi } from "../api/projectApi";
 import { invalidateQueryKeys } from "@/lib/query-client";
 import { useServerFirstAutoSave } from "@/hooks/useServerFirstAutoSave";
+import TimelineLineNavigator from "../../quotation/components/TimelineLineNavigator";
 import { useGetProductsForQuotationQuery } from "../../quotation/hooks/useQuotation";
 import { useActiveBuyersQuery, useCreateBuyerMutation } from "../../buyer/hooks/useBuyer";
 import { useActivePropertiesQuery } from "../../property/hooks/useProperty";
@@ -2326,11 +2327,20 @@ const ProjectFormPage = () => {
               </div>
             </div>
 
-            <div className="space-y-6" data-error-field="line-items">
+            <div className="relative ml-1.5 sm:ml-4" data-error-field="line-items">
+              <TimelineLineNavigator
+                type="service"
+                services={servicesState}
+                serviceOptions={services}
+                floorOptions={floors}
+                areaOptions={areas}
+              />
+              <div className="relative pl-3.5 sm:pl-6 border-l-2 border-slate-200 dark:border-slate-800 space-y-6">
               {servicesState.map((srv, srvIdx) => (
                 <div
                   key={srv._uid || srvIdx}
-                  className="border rounded-xl p-3 sm:p-4 bg-slate-50/50 dark:bg-slate-900/30 dark:border-slate-800 relative"
+                  id={`quotation-service-${srvIdx}`}
+                  className="border rounded-xl p-3 sm:p-4 bg-slate-50/50 dark:bg-slate-900/30 dark:border-slate-800 relative scroll-mt-20 transition-all duration-300"
                 >
                   <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pb-4 border-b dark:border-slate-800">
                     <div
@@ -2402,7 +2412,8 @@ const ProjectFormPage = () => {
                     {srv.floors.map((flr, flrIdx) => (
                       <div
                         key={flr._uid || flrIdx}
-                        className="border rounded-lg p-2.5 sm:p-3 bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800"
+                        id={`quotation-floor-${srvIdx}-${flrIdx}`}
+                        className="border rounded-lg p-2.5 sm:p-3 bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 scroll-mt-20 transition-all duration-300"
                       >
                         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pb-3 border-b dark:border-slate-800">
                           <div
@@ -2738,6 +2749,7 @@ const ProjectFormPage = () => {
                   </div>
                 </div>
               ))}
+              </div>
             </div>
 
             {/* Consultancy & Installation Charges */}

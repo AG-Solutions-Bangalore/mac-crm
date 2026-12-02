@@ -2471,28 +2471,37 @@ const RevQuotationFormPage = () => {
             <DragDropContext onDragEnd={handleDragEnd}>
               <Droppable droppableId="services-root" type="service">
                 {(provided) => (
-                  <div
-                    ref={provided.innerRef}
-                    {...provided.droppableProps}
-                    className="space-y-8"
-                  >
-                    {servicesState.map((srv, serviceIndex) => (
-                      <Draggable
-                        key={srv._uid || `srv-${serviceIndex}`}
-                        draggableId={srv._uid || `srv-${serviceIndex}`}
-                        index={serviceIndex}
-                      >
-                        {(dragProvided, dragSnapshot) => (
-                          <div
-                            ref={dragProvided.innerRef}
-                            {...dragProvided.draggableProps}
-                            style={dragProvided.draggableProps.style}
-                            className={`p-3 sm:p-5 border dark:border-slate-800 rounded-xl bg-slate-50/50 dark:bg-slate-950/20 shadow-sm space-y-4 transition-all duration-150 ${
-                              dragSnapshot.isDragging
-                                ? "shadow-2xl ring-2 ring-primary/50 bg-white dark:bg-slate-900 z-50 opacity-95"
-                                : ""
-                            }`}
-                          >
+                  <div className="relative ml-1.5 sm:ml-4">
+                    <TimelineLineNavigator
+                      type="service"
+                      services={servicesState}
+                      serviceOptions={services}
+                      floorOptions={floors}
+                      areaOptions={areas}
+                    />
+                    <div
+                      ref={provided.innerRef}
+                      {...provided.droppableProps}
+                      className="relative pl-3.5 sm:pl-6 border-l-2 border-slate-200 dark:border-slate-800 space-y-8"
+                    >
+                      {servicesState.map((srv, serviceIndex) => (
+                        <Draggable
+                          key={srv._uid || `srv-${serviceIndex}`}
+                          draggableId={srv._uid || `srv-${serviceIndex}`}
+                          index={serviceIndex}
+                        >
+                          {(dragProvided, dragSnapshot) => (
+                            <div
+                              ref={dragProvided.innerRef}
+                              {...dragProvided.draggableProps}
+                              style={dragProvided.draggableProps.style}
+                              id={`quotation-service-${serviceIndex}`}
+                              className={`p-3 sm:p-5 border dark:border-slate-800 rounded-xl bg-slate-50/50 dark:bg-slate-950/20 shadow-sm space-y-4 scroll-mt-20 transition-all duration-150 ${
+                                dragSnapshot.isDragging
+                                  ? "shadow-2xl ring-2 ring-primary/50 bg-white dark:bg-slate-900 z-50 opacity-95"
+                                  : ""
+                              }`}
+                            >
                             {/* Service Header */}
                             <div className="flex items-center justify-between gap-2 sm:gap-4 border-b dark:border-slate-800 pb-3">
                               <div
@@ -3130,6 +3139,7 @@ const RevQuotationFormPage = () => {
                       </Draggable>
                     ))}
                     {provided.placeholder}
+                    </div>
                   </div>
                 )}
               </Droppable>

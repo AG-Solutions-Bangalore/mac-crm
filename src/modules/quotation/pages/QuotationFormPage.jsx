@@ -2393,11 +2393,21 @@ const QuotationFormPage = () => {
               </div>
             ) : (
               <div className="space-y-8">
-                {servicesState.map((srv, serviceIndex) => (
-                  <div
-                    key={srv._uid || serviceIndex}
-                    className="p-3 sm:p-5 border dark:border-slate-800 rounded-xl bg-slate-50/50 dark:bg-slate-950/20 shadow-sm space-y-4"
-                  >
+              <div className="relative ml-1.5 sm:ml-4">
+                <TimelineLineNavigator
+                  type="service"
+                  services={servicesState}
+                  serviceOptions={services}
+                  floorOptions={floors}
+                  areaOptions={areas}
+                />
+                <div className="relative pl-3.5 sm:pl-6 border-l-2 border-slate-200 dark:border-slate-800 space-y-8">
+                  {servicesState.map((srv, serviceIndex) => (
+                    <div
+                      key={srv._uid || serviceIndex}
+                      id={`quotation-service-${serviceIndex}`}
+                      className="p-3 sm:p-5 border dark:border-slate-800 rounded-xl bg-slate-50/50 dark:bg-slate-950/20 shadow-sm space-y-4 scroll-mt-20 transition-all duration-300"
+                    >
                     {/* Service Header */}
                     <div className="flex items-center justify-between gap-2 sm:gap-4 border-b dark:border-slate-800 pb-3">
                       <div
@@ -2893,6 +2903,8 @@ const QuotationFormPage = () => {
                   </div>
                   </div>
                 ))}
+                </div>
+              </div>
 
                 {/* Add Service Button */}
                 <button
