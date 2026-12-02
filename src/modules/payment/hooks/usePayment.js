@@ -13,6 +13,17 @@ export function usePaymentsQuery(params = {}, enabled = true) {
   });
 }
 
+export function usePaymentOutstandingQuery(enabled = true) {
+  return useQuery({
+    queryKey: ["payment-outstanding"],
+    queryFn: () => paymentApi.getPaymentOutstanding(),
+    enabled,
+    staleTime: 1000 * 60 * 5,
+    refetchOnWindowFocus: false,
+    retry: 1,
+  });
+}
+
 export function usePaymentQuery(id, enabled = true) {
   const normalizedId = id?.toString() || "";
   return useQuery({
@@ -25,11 +36,13 @@ export function usePaymentQuery(id, enabled = true) {
   });
 }
 
+const paymentRelatedKeys = [["payments"], ["payment-outstanding"], ["projects"]];
+
 export function useCreatePaymentMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: paymentApi.createPayment,
-    onSuccess: () => invalidateQueryKeys(queryClient, [["payments"], ["projects"]]),
+    onSuccess: () => invalidateQueryKeys(queryClient, paymentRelatedKeys),
   });
 }
 
@@ -39,9 +52,8 @@ export function useUpdatePaymentMutation() {
     mutationFn: ({ id, data }) => paymentApi.updatePayment(id, data),
     onSuccess: (_, variables) =>
       invalidateQueryKeys(queryClient, [
-        ["payments"],
+        ...paymentRelatedKeys,
         ["payment", variables.id?.toString()],
-        ["projects"],
       ]),
   });
 }
@@ -50,6 +62,6 @@ export function useDeletePaymentMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: paymentApi.deletePayment,
-    onSuccess: () => invalidateQueryKeys(queryClient, [["payments"], ["projects"]]),
+    onSuccess: () => invalidateQueryKeys(queryClient, paymentRelatedKeys),
   });
 }

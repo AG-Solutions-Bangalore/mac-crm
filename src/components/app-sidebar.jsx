@@ -33,6 +33,7 @@ import {
   FolderKanban,
   Contact,
   IndianRupee,
+  Wallet,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useSelector } from "react-redux";
@@ -125,6 +126,12 @@ const NAVIGATION_CONFIG = {
       icon: IndianRupee,
       isActive: false,
     },
+    PAYMENT_OUTSTANDING: {
+      title: "Payment Outstanding",
+      url: "/payment-outstanding",
+      icon: Wallet,
+      isActive: false,
+    },
     SERVICEREQUEST: {
       title: "Service Request",
       url: "/service-request",
@@ -204,6 +211,7 @@ const USER_ROLE_PERMISSIONS = {
       "QUOTATION",
       "PROJECT",
       "PAYMENT",
+      "PAYMENT_OUTSTANDING",
       "SERVICEREQUEST",
       "NOTIFICATION",
       // "SETTINGS",
@@ -227,6 +235,7 @@ const USER_ROLE_PERMISSIONS = {
       "QUOTATION",
       "PROJECT",
       "PAYMENT",
+      "PAYMENT_OUTSTANDING",
       "SERVICEREQUEST",
       "NOTIFICATION",
     ],
@@ -249,6 +258,7 @@ const USER_ROLE_PERMISSIONS = {
       "QUOTATION",
       "PROJECT",
       "PAYMENT",
+      "PAYMENT_OUTSTANDING",
       "SERVICEREQUEST",
       "NOTIFICATION",
       "BLOG",
@@ -272,6 +282,7 @@ const USER_ROLE_PERMISSIONS = {
       "QUOTATION",
       "PROJECT",
       "PAYMENT",
+      "PAYMENT_OUTSTANDING",
       "SERVICEREQUEST",
       "NOTIFICATION",
     ],
@@ -360,7 +371,7 @@ export function AppSidebar({ ...props }) {
 
   const dashboardItem = initialData.navMain.filter((item) => item.url === "/dashboard");
   const masterItems = initialData.navMain.filter((item) => ["Service", "Clients", "Buyers", "Leads", "Properties", "Floors", "Areas", "Brands", "Categories", "Products", "Blogs", "Gallery"].includes(item.title));
-  const operationsItems = initialData.navMain.filter((item) => ["Quotations", "Projects", "Payments", "Service Request", "Notification"].includes(item.title));
+  const operationsItems = initialData.navMain.filter((item) => ["Quotations", "Projects", "Payments", "Payment Outstanding", "Service Request", "Notification"].includes(item.title));
   const reportItems = initialData.navMainReport.filter((item) => item.title === "Reports");
   const systemItems = initialData.navMainReport.filter((item) => item.title === "Settings" || item.url === "/settings");
 
