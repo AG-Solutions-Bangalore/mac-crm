@@ -276,11 +276,15 @@ const ProjectListPage = () => {
   const formatDate = (value) =>
     value ? moment(value).format("DD-MM-YYYY") : "—";
 
-  const truncateCell = (value) => {
+  const truncateCell = (value, full = false) => {
     if (!value) return <span className="text-slate-400">-</span>;
     return (
       <span
-        className="line-clamp-2 break-words [overflow-wrap:anywhere]"
+        className={
+          full
+            ? "break-words text-[11px] leading-tight [overflow-wrap:anywhere]"
+            : "line-clamp-2 break-words [overflow-wrap:anywhere]"
+        }
         title={value}
       >
         {value}
@@ -395,9 +399,11 @@ const ProjectListPage = () => {
           <p className="truncate text-sm font-semibold">
             {p.buyer_name || "—"}
           </p>
-          <p className="truncate text-xs text-muted-foreground">
-            {p.property_name || "—"}
-          </p>
+          {p.buyer_mobile && (
+            <p className="truncate text-xs text-muted-foreground">
+              {p.buyer_mobile}
+            </p>
+          )}
         </div>
         <div className="shrink-0">{renderStatus(p)}</div>
       </div>
@@ -447,37 +453,18 @@ const ProjectListPage = () => {
         )}
       </div>
 
-      {(p.project_category_name ||
-        p.quotation_category_name ||
-        p.category_name ||
-        p.project_service_name ||
+      {(p.project_service_name ||
         p.quotation_service_name ||
         p.service_name) && (
         <div className="space-y-1 text-xs">
-          {(p.project_category_name ||
-            p.quotation_category_name ||
-            p.category_name) && (
-            <p className="line-clamp-2 break-words [overflow-wrap:anywhere]">
-              <span className="font-medium text-muted-foreground">
-                Categories:{" "}
-              </span>
-              {p.project_category_name ||
-                p.quotation_category_name ||
-                p.category_name}
-            </p>
-          )}
-          {(p.project_service_name ||
-            p.quotation_service_name ||
-            p.service_name) && (
-            <p className="line-clamp-2 break-words [overflow-wrap:anywhere]">
-              <span className="font-medium text-muted-foreground">
-                Services:{" "}
-              </span>
-              {p.project_service_name ||
-                p.quotation_service_name ||
-                p.service_name}
-            </p>
-          )}
+          <p className="line-clamp-2 break-words [overflow-wrap:anywhere]">
+            <span className="font-medium text-muted-foreground">
+              Services:{" "}
+            </span>
+            {p.project_service_name ||
+              p.quotation_service_name ||
+              p.service_name}
+          </p>
         </div>
       )}
 
@@ -552,7 +539,7 @@ const ProjectListPage = () => {
     {
       header: "Lead",
       accessorKey: "buyer_name",
-      size: 160,
+      size: 120,
       cell: ({ row }) => {
         const name = row.original.buyer_name;
         const mobile = row.original.buyer_mobile;
@@ -580,30 +567,25 @@ const ProjectListPage = () => {
       },
     },
     {
-      header: "Property",
-      accessorKey: "property_name",
-      size: 130,
-      cell: ({ row }) => truncateCell(row.original.property_name),
-    },
-    {
-      header: "Categories",
-      accessorKey: "category_name",
-      size: 150,
+      header: "Services",
+      accessorKey: "service_name",
+      size: 200,
       cell: ({ row }) =>
         truncateCell(
-          row.original.project_category_name ||
-            row.original.quotation_category_name ||
-            row.original.category_name
+          row.original.project_service_name ||
+            row.original.quotation_service_name ||
+            row.original.service_name,
+          true
         ),
     },
     {
       header: "Amount (₹)",
       accessorKey: "project_amount",
-      size: 100,
+      size: 96,
       cell: ({ row }) => {
         const val = row.original.project_amount || row.original.quotation_amount;
         return (
-          <span className="whitespace-nowrap">
+          <span className="whitespace-nowrap text-[11px] tabular-nums">
             {val ? `₹${Number(val).toLocaleString("en-IN")}` : "-"}
           </span>
         );
@@ -650,7 +632,7 @@ const ProjectListPage = () => {
     {
       header: "Actions",
       accessorKey: "actions",
-      size: 130,
+      size: 145,
       enableSorting: false,
       cell: ({ row }) => renderActions(row.original),
     },
@@ -693,6 +675,7 @@ const ProjectListPage = () => {
 
       <DataTable
         isLoading={isLoading || isFetching}
+        fitWidth
         mobileCard={renderMobileCard}
         extraButtonFullWidthOnMobile
         beforeColumns={
