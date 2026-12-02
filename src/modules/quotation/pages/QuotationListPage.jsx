@@ -34,7 +34,6 @@ import {
 import { useActiveBuyersQuery } from "@/modules/buyer/hooks/useBuyer";
 import { quotationApi } from "../api/quotationApi";
 import { projectApi } from "../../project/api/projectApi";
-import { paymentApi } from "@/modules/payment/api/paymentApi";
 import PaymentFields, {
   createInitialPaymentForm,
   validatePaymentForm,
@@ -287,31 +286,18 @@ const QuotationListPage = () => {
         service_id: fullQuote.quotation_service_id || "",
         status: "Project",
         subs,
-      };
-
-      const createdProject = await projectApi.createProject(projectPayload);
-
-      // 4. Record initial payment against quotation_ref
-      const quotationRef =
-        createdProject?.data?.quotation_ref ||
-        createdProject?.quotation_ref ||
-        fullQuote.quotation_ref ||
-        convertingQuotation.quotation_ref ||
-        fullQuote.quotation_no ||
-        convertingQuotation.quotation_no ||
-        String(convertingQuotation.id);
-
-      await paymentApi.createPayment({
-        quotation_ref: quotationRef,
         payment_date: convertPaymentForm.payment_date,
         payment_type: convertPaymentForm.payment_type,
         payment_amount: Number(convertPaymentForm.payment_amount),
         payment_reference: String(
           convertPaymentForm.payment_reference || ""
         ).trim(),
-      });
+        payment_remarks: String(convertPaymentForm.payment_remarks || "").trim(),
+      };
 
-      // 5. Update quotation status to "Project"
+      await projectApi.createProject(projectPayload);
+
+      // 4. Update quotation status to "Project"
       await updateStatusMutation.mutateAsync({
         id: convertingQuotation.id,
         status: "Project",
@@ -796,7 +782,7 @@ const QuotationListPage = () => {
       </Dialog>
 
       <Dialog open={convertDialogOpen} onOpenChange={setConvertDialogOpen}>
-        <DialogContent>
+        <DialogContent className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <FolderKanban className="h-5 w-5 text-emerald-600" />

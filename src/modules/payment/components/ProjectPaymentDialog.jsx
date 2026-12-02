@@ -18,6 +18,7 @@ import {
   useDeletePaymentMutation,
 } from "../hooks/usePayment";
 import PaymentFields, {
+  buildPaymentPayload,
   createInitialPaymentForm,
   validatePaymentForm,
 } from "./PaymentFields";
@@ -124,6 +125,7 @@ const ProjectPaymentDialog = ({ open, onOpenChange, project }) => {
               ? String(detail.payment_amount)
               : "",
           payment_reference: detail.payment_reference || "",
+          payment_remarks: detail.payment_remarks || "",
         })
       );
       setErrors({});
@@ -140,13 +142,7 @@ const ProjectPaymentDialog = ({ open, onOpenChange, project }) => {
       return;
     }
 
-    const payload = {
-      quotation_ref: quotationRef,
-      payment_date: form.payment_date,
-      payment_type: form.payment_type,
-      payment_amount: Number(form.payment_amount),
-      payment_reference: String(form.payment_reference || "").trim(),
-    };
+    const payload = buildPaymentPayload(form, quotationRef);
 
     try {
       if (editingPaymentId) {
@@ -288,33 +284,43 @@ const ProjectPaymentDialog = ({ open, onOpenChange, project }) => {
                   key={p.id}
                   className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2 text-xs"
                 >
-                  <div className="min-w-0 flex-1 grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    <div>
-                      <span className="text-muted-foreground block">Date</span>
-                      <span className="font-medium">
-                        {p.payment_date
-                          ? moment(p.payment_date).format("DD-MM-YYYY")
-                          : "-"}
-                      </span>
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <div>
+                        <span className="text-muted-foreground block">Date</span>
+                        <span className="font-medium">
+                          {p.payment_date
+                            ? moment(p.payment_date).format("DD-MM-YYYY")
+                            : "-"}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block">Type</span>
+                        <span className="font-medium">{p.payment_type || "-"}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block">Amount</span>
+                        <span className="font-semibold text-emerald-600">
+                          ₹{Number(p.payment_amount || 0).toLocaleString("en-IN")}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block">
+                          Reference
+                        </span>
+                        <span className="font-medium truncate block">
+                          {p.payment_reference || "-"}
+                        </span>
+                      </div>
                     </div>
-                    <div>
-                      <span className="text-muted-foreground block">Type</span>
-                      <span className="font-medium">{p.payment_type || "-"}</span>
-                    </div>
-                    <div>
-                      <span className="text-muted-foreground block">Amount</span>
-                      <span className="font-semibold text-emerald-600">
-                        ₹{Number(p.payment_amount || 0).toLocaleString("en-IN")}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-muted-foreground block">
-                        Reference
-                      </span>
-                      <span className="font-medium truncate block">
-                        {p.payment_reference || "-"}
-                      </span>
-                    </div>
+                    {p.payment_remarks && (
+                      <div>
+                        <span className="text-muted-foreground">Remarks: </span>
+                        <span className="font-medium break-words">
+                          {p.payment_remarks}
+                        </span>
+                      </div>
+                    )}
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
                     <Button

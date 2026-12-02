@@ -1,6 +1,7 @@
 import React from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
   SelectContent,
@@ -24,7 +25,17 @@ export const createInitialPaymentForm = (overrides = {}) => ({
   payment_type: "",
   payment_amount: "",
   payment_reference: "",
+  payment_remarks: "",
   ...overrides,
+});
+
+export const buildPaymentPayload = (form, quotationRef) => ({
+  quotation_ref: quotationRef,
+  payment_date: form.payment_date,
+  payment_type: form.payment_type,
+  payment_amount: Number(form.payment_amount),
+  payment_reference: String(form.payment_reference || "").trim(),
+  payment_remarks: String(form.payment_remarks || "").trim(),
 });
 
 export const validatePaymentForm = (form) => {
@@ -130,6 +141,18 @@ const PaymentFields = ({ form, errors = {}, onChange, disabled = false }) => {
           placeholder="Optional (UTR / Cheque No. / Ref)"
           value={form.payment_reference}
           onChange={(e) => onChange("payment_reference", e.target.value)}
+          disabled={disabled}
+        />
+      </div>
+
+      <div className="space-y-1.5 sm:col-span-2">
+        <Label htmlFor="payment_remarks">Payment Remarks</Label>
+        <Textarea
+          id="payment_remarks"
+          rows={2}
+          placeholder="Optional payment remarks or notes"
+          value={form.payment_remarks || ""}
+          onChange={(e) => onChange("payment_remarks", e.target.value)}
           disabled={disabled}
         />
       </div>

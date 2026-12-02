@@ -134,16 +134,17 @@ const DiscountHardwareCard = ({
           </span>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
           {/* Interconnected Discount Boxes */}
-          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 space-y-3">
+          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 flex flex-col justify-between gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {/* 1. Discount in Percentage (Helper) */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <Label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+            <div className="space-y-1.5 min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <Label className="text-xs font-semibold text-slate-700 dark:text-slate-300 truncate">
                   Discount in Percentage
                 </Label>
-                <span className="text-xs font-bold text-primary">
+                <span className="text-xs font-bold text-primary shrink-0">
                   {derivedPct}%
                 </span>
               </div>
@@ -174,12 +175,12 @@ const DiscountHardwareCard = ({
             </div>
 
             {/* 2. Discount Amount (Main / Saved Column) */}
-            <div className="space-y-1.5 pt-2 border-t border-slate-200/80 dark:border-slate-800">
-              <div className="flex items-center justify-between">
-                <Label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+            <div className="space-y-1.5 min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <Label className="text-xs font-semibold text-slate-700 dark:text-slate-300 truncate">
                   Discount Amount (₹)
                 </Label>
-                <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">
                   Main Value
                 </span>
               </div>
@@ -210,12 +211,12 @@ const DiscountHardwareCard = ({
             </div>
 
             {/* 3. Final Amount Should Be (Frontend Helper) */}
-            <div className="space-y-1.5 pt-2 border-t border-slate-200/80 dark:border-slate-800">
-              <div className="flex items-center justify-between">
-                <Label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+            <div className="space-y-1.5 min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <Label className="text-xs font-semibold text-slate-700 dark:text-slate-300 truncate">
                   Final Amount Should Be (₹)
                 </Label>
-                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
                   Gross: ₹{grossPayable.toLocaleString("en-IN")}
                 </span>
               </div>
@@ -243,25 +244,33 @@ const DiscountHardwareCard = ({
                 />
               </div>
             </div>
+            </div>
+
+            <div className="flex flex-col gap-2 border-t border-slate-200/80 dark:border-slate-800 pt-3 sm:flex-row sm:items-center sm:justify-between">
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                Edit any field — the other two update automatically.
+              </span>
+         
+            </div>
           </div>
 
           {/* Summary Box */}
-          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 space-y-2 text-xs text-slate-600 dark:text-slate-300">
+          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 flex h-full flex-col gap-2 text-xs text-slate-600 dark:text-slate-300">
             <div className="flex justify-between gap-3">
               <span>Hardware (incl. GST)</span>
-              <span className="font-semibold">
+              <span className="font-semibold shrink-0">
                 ₹{Number(hardwareTotal || 0).toLocaleString("en-IN")}
               </span>
             </div>
             <div className="flex justify-between gap-3">
               <span>Hardware (ex-GST)</span>
-              <span className="font-semibold">
+              <span className="font-semibold shrink-0">
                 ₹{Math.round(hardwareExGst(hardwareTotal)).toLocaleString("en-IN")}
               </span>
             </div>
             <div className="flex justify-between gap-3">
               <span>Consultancy & Installation</span>
-              <span className="font-semibold">
+              <span className="font-semibold shrink-0">
                 ₹
                 {Math.round(
                   (Number(consultancyAmount) || 0) +
@@ -271,19 +280,19 @@ const DiscountHardwareCard = ({
             </div>
             <div className="flex justify-between gap-3 border-t dark:border-slate-800 pt-2">
               <span>Gross Payable (before discount)</span>
-              <span className="font-semibold">
+              <span className="font-semibold shrink-0">
                 ₹{grossPayable.toLocaleString("en-IN")}
               </span>
             </div>
             <div className="flex justify-between gap-3">
               <span>Discount amount ({derivedPct}%)</span>
-              <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+              <span className="font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">
                 − ₹{normalizedDiscount.toLocaleString("en-IN")}
               </span>
             </div>
-            <div className="flex justify-between gap-3 border-t dark:border-slate-800 pt-2 text-sm">
+            <div className="mt-auto flex justify-between gap-3 border-t dark:border-slate-800 pt-2 text-sm">
               <span className="font-semibold">Net Payable</span>
-              <span className="font-bold text-green-600 dark:text-green-400">
+              <span className="font-bold text-green-600 dark:text-green-400 shrink-0">
                 ₹{netPayable.toLocaleString("en-IN")}
               </span>
             </div>
