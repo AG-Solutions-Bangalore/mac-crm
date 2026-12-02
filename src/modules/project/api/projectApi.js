@@ -1,4 +1,86 @@
 import apiClient from "@/api/apiClient";
+import moment from "moment";
+
+export const normalizeProjectStatus = (value) =>
+  String(value ?? "").trim().toLowerCase();
+
+export const getProjectStatus = (item) =>
+  item?.quotation_status || item?.project_status || item?.status || "Project";
+
+export const isOngoingProjectStatus = (normalized) =>
+  normalized === "ongoing" ||
+  normalized === "in progress" ||
+  normalized === "in_progress" ||
+  normalized === "running";
+
+export const isCompleteProjectStatus = (normalized) =>
+  normalized === "completed" ||
+  normalized === "complete" ||
+  normalized === "finished";
+
+export const isCancelProjectStatus = (normalized) =>
+  normalized === "cancel" || normalized === "cancelled";
+
+const isNullOrEmptyDate = (value) => {
+  if (value === null || value === undefined) return true;
+  const trimmed = String(value).trim();
+  return trimmed === "" || trimmed === "0000-00-00";
+};
+
+const parseProjectDay = (value) => {
+  if (isNullOrEmptyDate(value)) return null;
+  const parsed = moment(value);
+  return parsed.isValid() ? parsed.startOf("day") : null;
+};
+
+export const matchesProjectTabFilter = (
+  item,
+  tab = "All",
+  completedSubFilter = "all",
+  referenceDate = moment()
+) => {
+  const normalizedTab = normalizeProjectStatus(tab);
+  if (!normalizedTab || normalizedTab === "all") return true;
+
+  const status = normalizeProjectStatus(getProjectStatus(item));
+  const today = moment(referenceDate).startOf("day");
+
+  if (normalizedTab === "pending") {
+    if (status !== "pending" && !isOngoingProjectStatus(status)) return false;
+    const startDate = parseProjectDay(item?.project_start_date);
+    return !startDate || startDate.isSameOrAfter(today, "day");
+  }
+
+  if (normalizedTab === "ongoing") {
+    if (status !== "pending" && !isOngoingProjectStatus(status)) return false;
+    const startDate = parseProjectDay(item?.project_start_date);
+    return !startDate || startDate.isSameOrBefore(today, "day");
+  }
+
+  if (normalizedTab === "completed" || normalizedTab === "complete") {
+    const finishDate =
+      item?.quotation_finish_work_date ?? item?.project_finish_work_date;
+    if (isNullOrEmptyDate(finishDate)) return false;
+
+    const isAllowedStatus =
+      status === "pending" ||
+      isOngoingProjectStatus(status) ||
+      isCompleteProjectStatus(status) ||
+      isCancelProjectStatus(status);
+    if (!isAllowedStatus) return false;
+
+    const sub = normalizeProjectStatus(completedSubFilter);
+    if (sub === "cancel") {
+      return isCancelProjectStatus(status);
+    }
+    if (sub === "complete") {
+      return !isCancelProjectStatus(status);
+    }
+    return true;
+  }
+
+  return true;
+};
 
 export const projectApi = {
   // Project CRUD
@@ -14,16 +96,50 @@ export const projectApi = {
     return response.data;
   },
 
-  getAllProjects: async (page = 1, search = "", year = "") => {
-    let url = `/getAllProject?page=${page}`;
-    if (search) {
-      url += `&search=${encodeURIComponent(search)}`;
-    }
+  getAllProjects: async (year = "") => {
+    const params = new URLSearchParams();
     if (year && year !== "all") {
-      url += `&year=${encodeURIComponent(year)}`;
+      params.set("year", year);
     }
+    const query = params.toString();
+    const url = `/project${query ? `?${query}` : ""}`;
     const response = await apiClient.get(url);
-    return response.data;
+    const payload = response.data;
+
+    // Fetch remaining pages if the backend still returns paginated /project results
+    const root = payload?.data ?? payload;
+    if (
+      root &&
+      !Array.isArray(root) &&
+      Array.isArray(root.data) &&
+      Number(root.last_page) > 1 &&
+      Number(root.current_page || 1) === 1
+    ) {
+      const lastPage = Number(root.last_page);
+      const pageRequests = [];
+      for (let p = 2; p <= lastPage; p++) {
+        const pageParams = new URLSearchParams(params);
+        pageParams.set("page", String(p));
+        pageRequests.push(apiClient.get(`/project?${pageParams.toString()}`));
+      }
+      const restResponses = await Promise.all(pageRequests);
+      const combined = [...root.data];
+      restResponses.forEach((res) => {
+        const resRoot = res.data?.data ?? res.data;
+        const pageItems = Array.isArray(resRoot?.data)
+          ? resRoot.data
+          : Array.isArray(resRoot)
+            ? resRoot
+            : [];
+        combined.push(...pageItems);
+      });
+      return {
+        ...payload,
+        data: combined,
+      };
+    }
+
+    return payload;
   },
 
   getProjectById: async (id) => {

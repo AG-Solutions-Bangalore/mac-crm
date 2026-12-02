@@ -14,10 +14,10 @@ export function useProjectsQuery(page = 1, search = "", status = "all", year = "
   });
 }
 
-export function useAllProjectsQuery(page = 1, search = "", year = "all", enabled = true) {
+export function useAllProjectsQuery(year = "all", enabled = true) {
   return useQuery({
-    queryKey: ["projects", "all", page, search, year],
-    queryFn: () => projectApi.getAllProjects(page, search, year),
+    queryKey: ["projects", "all", year],
+    queryFn: () => projectApi.getAllProjects(year),
     enabled,
     placeholderData: keepPreviousData,
     staleTime: 1000 * 60 * 5,

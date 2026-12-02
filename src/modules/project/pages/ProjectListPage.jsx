@@ -29,15 +29,22 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   useAllProjectsQuery,
-  useProjectsQuery,
-  useOngoingProjectsQuery,
-  useCompleteProjectsQuery,
   useUpdateProjectStartDateMutation,
   useUpdateProjectFinishDateMutation,
 } from "../hooks/useProject";
+import {
+  getProjectStatus,
+  isCancelProjectStatus,
+  isCompleteProjectStatus,
+  isOngoingProjectStatus,
+  matchesProjectTabFilter,
+  normalizeProjectStatus,
+} from "../api/projectApi";
 import { useCyearQuery } from "../../quotation/hooks/useQuotation";
 import { useActiveBuyersQuery } from "@/modules/buyer/hooks/useBuyer";
 import moment from "moment";
+
+const PAGE_SIZE = 50;
 
 const STATUS_TABS = [
   { value: "All", label: "All", dotClass: "bg-slate-400" },
@@ -46,46 +53,12 @@ const STATUS_TABS = [
   { value: "Completed", label: "Completed", dotClass: "bg-emerald-500" },
 ];
 
-const normalizeProjectStatus = (value) =>
-  String(value ?? "").trim().toLowerCase();
-
-const getProjectStatus = (item) =>
-  item.project_status || item.status || item.quotation_status || "Project";
-
-const matchesStatusFilter = (item, filter) => {
-  const current = normalizeProjectStatus(getProjectStatus(item));
-  const target = normalizeProjectStatus(filter);
-  if (target === "cancel") {
-    return current === "cancel" || current === "cancelled";
-  }
-  return current === target;
-};
-
-const normalizeQueryResult = (payload) => {
+const normalizeProjectList = (payload) => {
   const root = payload?.data ?? payload;
-  if (Array.isArray(root)) {
-    return {
-      list: root,
-      isPaginated: false,
-      currentPage: 1,
-      lastPage: 1,
-      total: root.length,
-    };
-  }
-  const list = Array.isArray(root?.data)
-    ? root.data
-    : Array.isArray(root?.projects)
-      ? root.projects
-      : [];
-  return {
-    list,
-    isPaginated: Boolean(
-      root && (root.current_page !== undefined || root.last_page !== undefined)
-    ),
-    currentPage: root?.current_page || 1,
-    lastPage: root?.last_page || 1,
-    total: root?.total ?? list.length,
-  };
+  if (Array.isArray(root)) return root;
+  if (Array.isArray(root?.data)) return root.data;
+  if (Array.isArray(root?.projects)) return root.projects;
+  return [];
 };
 
 const matchesSearch = (item, term) => {
@@ -93,11 +66,21 @@ const matchesSearch = (item, term) => {
   if (!q) return true;
   return [
     item.buyer_name,
+    item.buyer_mobile,
     item.project_name,
     item.property_name,
     item.quotation_no,
     item.project_no,
     item.id,
+    item.project_category_name,
+    item.quotation_category_name,
+    item.category_name,
+    item.project_service_name,
+    item.quotation_service_name,
+    item.service_name,
+    item.quotation_status,
+    item.project_status,
+    item.status,
   ].some((value) => String(value ?? "").toLowerCase().includes(q));
 };
 
@@ -109,9 +92,9 @@ const ProjectListPage = () => {
   const [yearFilter, setYearFilter] = useState("all");
   const [completedStatusFilter, setCompletedStatusFilterState] = useState(() => {
     try {
-      return sessionStorage.getItem("project-completed-status-filter") || "complete";
+      return sessionStorage.getItem("project-completed-status-filter") || "all";
     } catch {
-      return "complete";
+      return "all";
     }
   });
   const setCompletedStatusFilter = useCallback((value) => {
@@ -195,80 +178,57 @@ const ProjectListPage = () => {
   const updateStartDateMutation = useUpdateProjectStartDateMutation();
   const updateFinishDateMutation = useUpdateProjectFinishDateMutation();
 
-  const pendingQuery = useProjectsQuery(
-    page,
-    selectedBuyer || searchTerm,
-    "Pending",
-    yearFilter,
-    statusFilter === "Pending"
-  );
-  const allQuery = useAllProjectsQuery(
-    page,
-    selectedBuyer || searchTerm,
-    yearFilter,
-    statusFilter === "All"
-  );
-  const ongoingQuery = useOngoingProjectsQuery(
-    page,
-    selectedBuyer || searchTerm,
-    yearFilter,
-    statusFilter === "Ongoing"
-  );
-  const completedQuery = useCompleteProjectsQuery(
-    page,
-    selectedBuyer || searchTerm,
-    yearFilter,
-    statusFilter === "Completed"
-  );
-
-  const activeQuery =
-    statusFilter === "All"
-      ? allQuery
-      : statusFilter === "Ongoing"
-        ? ongoingQuery
-        : statusFilter === "Completed"
-          ? completedQuery
-          : pendingQuery;
-
   const {
     data: responseData,
     isLoading,
     isFetching,
     isError,
     refetch,
-  } = activeQuery;
+  } = useAllProjectsQuery(yearFilter);
 
-  const {
-    list: rawProjectList,
-    isPaginated,
-    currentPage,
-    lastPage,
-    total,
-  } = normalizeQueryResult(responseData);
+  const rawProjectList = useMemo(
+    () => normalizeProjectList(responseData),
+    [responseData]
+  );
 
-  const yearScopedList = yearFilter && yearFilter !== "all"
-    ? rawProjectList.filter((item) => String(item.year || "").trim() === String(yearFilter).trim())
-    : rawProjectList;
-  const searchedList =
-    statusFilter === "Pending"
-      ? yearScopedList
-      : yearScopedList.filter((item) => matchesSearch(item, searchTerm));
-  const projectList =
-    statusFilter === "Pending"
-      ? searchedList.filter((item) => matchesStatusFilter(item, "Pending"))
-      : statusFilter === "Completed"
-        ? searchedList.filter((item) => {
-            const normalized = normalizeProjectStatus(getProjectStatus(item));
-            if (completedStatusFilter === "cancel") {
-              return normalized === "cancel" || normalized === "cancelled";
-            }
-            return (
-              normalized === "completed" ||
-              normalized === "complete" ||
-              normalized === "finished"
-            );
-          })
-        : searchedList;
+  const filteredProjectList = useMemo(() => {
+    const normalizedYear = String(yearFilter || "").trim();
+    const normalizedBuyer = selectedBuyer.trim().toLowerCase();
+
+    return rawProjectList.filter((item) => {
+      if (normalizedYear && normalizedYear !== "all") {
+        if (String(item.year || "").trim() !== normalizedYear) return false;
+      }
+      if (normalizedBuyer) {
+        if (String(item.buyer_name || "").trim().toLowerCase() !== normalizedBuyer) {
+          return false;
+        }
+      }
+      if (!matchesProjectTabFilter(item, statusFilter, completedStatusFilter)) {
+        return false;
+      }
+      return matchesSearch(item, searchTerm);
+    });
+  }, [
+    rawProjectList,
+    yearFilter,
+    selectedBuyer,
+    statusFilter,
+    completedStatusFilter,
+    searchTerm,
+  ]);
+
+  const total = filteredProjectList.length;
+  const lastPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const currentPage = Math.min(Math.max(1, page), lastPage);
+  const projectList = useMemo(
+    () =>
+      filteredProjectList.slice(
+        (currentPage - 1) * PAGE_SIZE,
+        currentPage * PAGE_SIZE
+      ),
+    [filteredProjectList, currentPage]
+  );
 
   const isOngoingTab = normalizeProjectStatus(statusFilter) === "ongoing";
   const isCompletedTab = normalizeProjectStatus(statusFilter) === "completed";
@@ -335,19 +295,10 @@ const ProjectListPage = () => {
     if (normalized === "project") {
       return <span className="pill pill-in_progress">Project</span>;
     }
-    if (
-      normalized === "ongoing" ||
-      normalized === "in progress" ||
-      normalized === "in_progress" ||
-      normalized === "running"
-    ) {
+    if (isOngoingProjectStatus(normalized)) {
       return <span className="pill pill-in_progress">Ongoing</span>;
     }
-    if (
-      normalized === "completed" ||
-      normalized === "complete" ||
-      normalized === "finished"
-    ) {
+    if (isCompleteProjectStatus(normalized)) {
       return <span className="pill pill-approved">Completed</span>;
     }
     if (normalized === "approved") {
@@ -359,18 +310,12 @@ const ProjectListPage = () => {
     if (normalized === "pending") {
       return <span className="pill pill-pending">Pending</span>;
     }
-    if (normalized === "cancel" || normalized === "cancelled") {
+    if (isCancelProjectStatus(normalized)) {
       return <span className="pill pill-rejected">Cancel</span>;
     }
 
     return <span className="pill pill-draft">{status}</span>;
   };
-
-  const isOngoingStatus = (normalized) =>
-    normalized === "ongoing" ||
-    normalized === "in progress" ||
-    normalized === "in_progress" ||
-    normalized === "running";
 
   const renderActions = (p) => {
     const normalizedTab = normalizeProjectStatus(statusFilter);
@@ -380,8 +325,8 @@ const ProjectListPage = () => {
       ? rowStatus === "pending"
       : normalizedTab === "pending";
     const isOngoing = isAllTab
-      ? isOngoingStatus(rowStatus)
-      : isOngoingStatus(normalizedTab);
+      ? isOngoingProjectStatus(rowStatus)
+      : isOngoingProjectStatus(normalizedTab);
 
     return (
       <div className="flex flex-nowrap items-center gap-1">
@@ -538,7 +483,7 @@ const ProjectListPage = () => {
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
         <span className="text-[11px] text-muted-foreground">
-          #{(page - 1) * 50 + index + 1}
+          #{(currentPage - 1) * PAGE_SIZE + index + 1}
         </span>
         {renderActions(p)}
       </div>
@@ -551,7 +496,7 @@ const ProjectListPage = () => {
       id: "sl_no",
       size: 48,
       meta: { className: "hidden 2xl:table-cell" },
-      cell: ({ row }) => (page - 1) * 50 + row.index + 1,
+      cell: ({ row }) => (currentPage - 1) * PAGE_SIZE + row.index + 1,
     },
     {
       header: "Date",
@@ -799,6 +744,7 @@ const ProjectListPage = () => {
                   <SelectValue placeholder="Status" />
                 </SelectTrigger>
                 <SelectContent>
+                  <SelectItem value="all">All</SelectItem>
                   <SelectItem value="complete">Complete</SelectItem>
                   <SelectItem value="cancel">Cancel</SelectItem>
                 </SelectContent>
@@ -828,7 +774,7 @@ const ProjectListPage = () => {
         data={projectList}
         columns={columns}
         searchPlaceholder="Search Projects..."
-        pageSize={50}
+        pageSize={PAGE_SIZE}
         searchValue={searchTerm}
         onSearchChange={(val) => {
           setSearchTerm(val);
