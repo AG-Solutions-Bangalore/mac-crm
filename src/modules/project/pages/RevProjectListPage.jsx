@@ -2,19 +2,17 @@ import React, { useState, useMemo, useCallback } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeft,
+  CalendarDays,
   Edit,
   FilePlus2,
   FileText,
   FolderKanban,
   History,
   Package,
-  Trash2,
 } from "lucide-react";
 import moment from "moment";
-import { toast } from "sonner";
 import DataTable from "@/components/common/data-table";
 import ApiErrorPage from "@/components/api-error/api-error";
-import ConfirmDialog from "@/components/common/confirm-dialog";
 import PageHeader from "@/components/common/page-header";
 import ToggleStatus from "@/components/toogle/status-toogle";
 import RevisionHistoryDialog, {
@@ -31,10 +29,19 @@ import {
 import {
   useProjectQuery,
   useRevProjectsQuery,
-  useDeleteRevProjectMutation,
 } from "../hooks/useProject";
-import { projectApi } from "../api/projectApi";
+import {
+  getProjectStatus,
+  isCompleteProjectStatus,
+  normalizeProjectStatus,
+  projectApi,
+} from "../api/projectApi";
 import { useCyearQuery } from "@/modules/quotation/hooks/useQuotation";
+
+const isFinishedOrCompleteStatus = (value) => {
+  const normalized = normalizeProjectStatus(value);
+  return isCompleteProjectStatus(normalized) || normalized === "finish";
+};
 
 const formatDate = (value) => {
   if (!value) return "-";
@@ -69,13 +76,17 @@ const RevProjectListPage = () => {
   const [page, setPage] = useState(1);
   const [searchTerm, setSearchTerm] = useState("");
   const [yearFilter, setYearFilter] = useState("all");
-  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
-  const [pendingDeleteId, setPendingDeleteId] = useState(null);
-
-  const deleteMutation = useDeleteRevProjectMutation();
 
   const { data: parentData } = useProjectQuery(parentId, Boolean(parentId));
   const parentProject = parentData?.data;
+  const parentFinishWorkDate =
+    parentProject?.quotation_finish_work_date ??
+    parentProject?.project_finish_work_date;
+  const isParentCompleteOrFinished = isFinishedOrCompleteStatus(
+    getProjectStatus(parentProject)
+  );
+  const isLocked =
+    Boolean(parentFinishWorkDate) || isParentCompleteOrFinished;
 
   const { data: cyearData } = useCyearQuery();
   const cyearList = cyearData?.data || [];
@@ -130,28 +141,6 @@ const RevProjectListPage = () => {
     setYearFilter(value);
     setPage(1);
   }, []);
-
-  const handleDelete = useCallback((revId) => {
-    setPendingDeleteId(revId);
-    setDeleteConfirmOpen(true);
-  }, []);
-
-  const handleConfirmDelete = async () => {
-    if (!pendingDeleteId) return;
-    try {
-      const res = await deleteMutation.mutateAsync(pendingDeleteId);
-      if (res?.code && res.code !== 200 && res.code !== 201) {
-        toast.error(res?.message || "Failed to delete revised project");
-        return;
-      }
-      toast.success(res?.message || "Revised project deleted successfully!");
-      refetch();
-    } catch (error) {
-      toast.error(error?.response?.data?.message || error.message || "Failed to delete revised project");
-    } finally {
-      setPendingDeleteId(null);
-    }
-  };
 
   const columns = useMemo(
     () => [
@@ -253,13 +242,33 @@ const RevProjectListPage = () => {
         header: "Status",
         cell: ({ row }) => {
           const status = row.original.quotation_status || "Pending";
-          const normalized = String(status).trim().toLowerCase();
-          const badgeClass = STATUS_BADGE_STYLES[normalized];
+          const normalized = normalizeProjectStatus(status);
+          const badgeClass =
+            STATUS_BADGE_STYLES[normalized] ||
+            (isCompleteProjectStatus(normalized) || normalized === "finish"
+              ? STATUS_BADGE_STYLES.complete
+              : null);
 
           if (badgeClass) {
             return (
               <span
                 className={`inline-flex items-center px-2.5 py-0.5 rounded-full border text-xs font-semibold ${badgeClass}`}
+              >
+                {status}
+              </span>
+            );
+          }
+
+          if (isLocked) {
+            return (
+              <span
+                className={`text-xs font-bold ${
+                  normalized === "pending"
+                    ? "text-amber-500"
+                    : normalized === "cancel" || normalized === "cancelled"
+                      ? "text-red-500"
+                      : "text-slate-500"
+                }`}
               >
                 {status}
               </span>
@@ -286,10 +295,15 @@ const RevProjectListPage = () => {
           const item = row.original;
           const isTopLatest =
             latestRevId !== null && Number(item.id) === latestRevId;
+          const isRowFinishedOrComplete = isFinishedOrCompleteStatus(
+            item.quotation_status
+          );
+          const canModifyRevision =
+            !isLocked && isTopLatest && !isRowFinishedOrComplete;
 
           return (
             <div className="flex flex-nowrap items-center gap-1">
-              {isTopLatest && (
+              {canModifyRevision && (
                 <>
                   <Button
                     size="icon"
@@ -360,26 +374,12 @@ const RevProjectListPage = () => {
               >
                 <History className="h-4 w-4 shrink-0" />
               </Button>
-
-              {!isTopLatest && (
-                <Button
-                  size="icon"
-                  variant="outline"
-                  className="h-8 w-8 text-red-600 hover:text-red-700 hover:bg-red-50"
-                  onClick={() => handleDelete(item.id)}
-                  disabled={deleteMutation.isPending}
-                  title="Delete Revised Project"
-                  aria-label="Delete Revised Project"
-                >
-                  <Trash2 className="h-4 w-4 shrink-0" />
-                </Button>
-              )}
             </div>
           );
         },
       },
     ],
-    [deleteMutation.isPending, handleDelete, latestRevId, navigate, openHistory, page, pageSize, parentId, refetch]
+    [isLocked, latestRevId, navigate, openHistory, page, pageSize, parentId, refetch]
   );
 
   if (isError) {
@@ -416,6 +416,24 @@ const RevProjectListPage = () => {
         }
       />
 
+      {isLocked && (
+        <div className="bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-400 p-4 rounded-xl flex items-center gap-3">
+          <CalendarDays className="h-5 w-5 text-amber-600 dark:text-amber-500 shrink-0" />
+          <div>
+            <p className="font-semibold text-sm">
+              {isParentCompleteOrFinished
+                ? "Parent Project Completed — View Only"
+                : "Parent Project Finalized — View Only"}
+            </p>
+            <p className="text-xs opacity-90">
+              {isParentCompleteOrFinished
+                ? "This project is marked as Complete/Finished. Revisions cannot be added, edited, or toggled."
+                : "The parent project has a finish work date. Revisions cannot be added, edited, or toggled."}
+            </p>
+          </div>
+        </div>
+      )}
+
       <DataTable
         data={items}
         columns={columns}
@@ -430,7 +448,7 @@ const RevProjectListPage = () => {
         onSearchChange={handleSearchChange}
         isLoading={isLoading}
         addButton={
-          !isLoading && items.length === 0
+          !isLocked && !isLoading && items.length === 0
             ? {
                 label: "Add Revised Project",
                 to: `/project-list/revised/${parentId}/create`,
@@ -445,7 +463,7 @@ const RevProjectListPage = () => {
             <SelectContent>
               <SelectItem value="all">All Years</SelectItem>
               {cyearList.map((yr) => {
-                const val = typeof yr === "object" ? yr.year : yr;
+                const val = typeof yr === "object" ? (yr.cyear ?? yr.year) : yr;
                 return (
                   <SelectItem key={val} value={String(val)}>
                     {val}
@@ -455,15 +473,6 @@ const RevProjectListPage = () => {
             </SelectContent>
           </Select>
         }
-      />
-
-      <ConfirmDialog
-        isOpen={deleteConfirmOpen}
-        onClose={() => setDeleteConfirmOpen(false)}
-        onConfirm={handleConfirmDelete}
-        title="Delete Revised Project"
-        description="Are you sure you want to delete this revised project? This action cannot be undone."
-        confirmText="Delete"
       />
 
       <RevisionHistoryDialog {...dialogProps} />

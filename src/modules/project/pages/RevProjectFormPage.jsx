@@ -353,8 +353,22 @@ const RevProjectFormPage = () => {
   // Fetch parent project for prefilling revised details on CREATE mode, and checking finish work date
   const { data: parentQuotationData, isLoading: parentLoading } = useProjectQuery(parentId);
 
-  const parentFinishWorkDate = parentQuotationData?.data?.quotation_finish_work_date;
-  const isLocked = Boolean(parentFinishWorkDate);
+  const parentFinishWorkDate =
+    parentQuotationData?.data?.quotation_finish_work_date ??
+    parentQuotationData?.data?.project_finish_work_date;
+  const parentStatusNorm = String(
+    parentQuotationData?.data?.quotation_status ??
+      parentQuotationData?.data?.project_status ??
+      ""
+  )
+    .trim()
+    .toLowerCase();
+  const isParentCompleteOrFinished =
+    parentStatusNorm === "complete" ||
+    parentStatusNorm === "completed" ||
+    parentStatusNorm === "finished" ||
+    parentStatusNorm === "finish";
+  const isLocked = Boolean(parentFinishWorkDate) || isParentCompleteOrFinished;
 
   // Fetch revised project on EDIT mode or when branching from an existing revision
   const sourceRevId = revId || fromRevId;
@@ -2182,12 +2196,20 @@ const RevProjectFormPage = () => {
         }
       />
 
-      {parentFinishWorkDate && (
+      {(parentFinishWorkDate || isParentCompleteOrFinished) && (
         <div className="mt-4 bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-400 p-4 rounded-xl flex items-center gap-3">
           <CalendarDays className="h-5 w-5 text-amber-600 dark:text-amber-500" />
           <div>
-            <p className="font-semibold text-sm">Parent {docLabel} Finalized</p>
-            <p className="text-xs opacity-90">The parent {docLabel.toLowerCase()} has a finish work date. Revisions cannot be created or edited.</p>
+            <p className="font-semibold text-sm">
+              {isParentCompleteOrFinished
+                ? `Parent ${docLabel} Completed`
+                : `Parent ${docLabel} Finalized`}
+            </p>
+            <p className="text-xs opacity-90">
+              {isParentCompleteOrFinished
+                ? `The parent ${docLabel.toLowerCase()} is Complete/Finished. Revisions cannot be created or edited.`
+                : `The parent ${docLabel.toLowerCase()} has a finish work date. Revisions cannot be created or edited.`}
+            </p>
           </div>
         </div>
       )}
