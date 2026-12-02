@@ -252,6 +252,33 @@ export default function QuotationReportPage() {
   );
   const buyer = buyerData?.data || {};
 
+  // Client name — the API exposes `buyer_name` (see QuotationListPage),
+  // not `client_name`, which is why the old lookup always hit the fallback.
+  const resolvedClientName =
+    quotationDetail?.buyer_name ||
+    buyer?.buyer_name ||
+    quotationDetail?.buyer?.buyer_name ||
+    quotationDetail?.client_name ||
+    quotationDetail?.lead_name ||
+    quotationDetail?.customer_name ||
+    "";
+  const clientName = resolvedClientName || "Valued Client";
+
+  // Set document title to client name so browser Save-as-PDF uses it as filename
+  useEffect(() => {
+    return () => {
+      document.title = "MAKc";
+    };
+  }, []);
+
+  useEffect(() => {
+    const cleanName = resolvedClientName
+      .replace(/[\\/:*?"<>|]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    document.title = cleanName || "MAKc";
+  }, [resolvedClientName]);
+
   const { data: productsData, isLoading: productsLoading } =
     useGetProductsForQuotationQuery(
       quotationDetail?.quotation_category_id,
@@ -461,16 +488,6 @@ export default function QuotationReportPage() {
   const netTotal =
     grandTotal + consultancyFee + installationFee - discountAmount;
 
-  // Client name — the API exposes `buyer_name` (see QuotationListPage),
-  // not `client_name`, which is why the old lookup always hit the fallback.
-  const clientName =
-    quotationDetail.buyer_name ||
-    buyer.buyer_name ||
-    quotationDetail.buyer?.buyer_name ||
-    quotationDetail.client_name ||
-    quotationDetail.lead_name ||
-    quotationDetail.customer_name ||
-    "Valued Client";
   // Location — prefer the property, then the buyer's address.
   const projectAddress =
     quotationDetail.property_address ||
