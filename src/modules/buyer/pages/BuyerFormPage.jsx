@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { User, Mail, Phone, Loader2, Save, ArrowLeft, MapPin, Activity } from "lucide-react";
+import { User, Mail, Phone, Loader2, Save, ArrowLeft, Activity, FileText, Truck, Receipt } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -22,8 +22,10 @@ const BuyerFormPage = () => {
     buyer_name: "",
     buyer_mobile: "",
     buyer_email: "",
+    buyer_gst_no: "",
     buyer_status: "Active",
-    buyer_address: "",
+    buyer_billing: "",
+    buyer_shipping: "",
   });
 
   const [errors, setErrors] = useState({});
@@ -42,7 +44,9 @@ const BuyerFormPage = () => {
         buyer_name: buyer.buyer_name || "",
         buyer_mobile: buyer.buyer_mobile || "",
         buyer_email: buyer.buyer_email || "",
-        buyer_address: buyer.buyer_address || "",
+        buyer_gst_no: buyer.buyer_gst_no || "",
+        buyer_billing: buyer.buyer_billing || "",
+        buyer_shipping: buyer.buyer_shipping || "",
         buyer_status: buyer.buyer_status || "Active",
       });
     }
@@ -193,6 +197,24 @@ const BuyerFormPage = () => {
                 {errors.buyer_email && <p className="text-xs text-red-500">{errors.buyer_email}</p>}
               </div>
 
+              {/* GST No */}
+              <div className="space-y-2">
+                <Label htmlFor="buyer_gst_no" className="flex items-center gap-1">
+                  GST No
+                </Label>
+                <div className="relative">
+                  <FileText className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-500" />
+                  <Input
+                    id="buyer_gst_no"
+                    name="buyer_gst_no"
+                    value={formData.buyer_gst_no}
+                    onChange={handleChange}
+                    placeholder="Enter GST number (optional)"
+                    className="pl-10"
+                  />
+                </div>
+              </div>
+
               {/* Status */}
               {isEdit && (
                 <div className="space-y-2">
@@ -212,18 +234,39 @@ const BuyerFormPage = () => {
                 </div>
               )}
 
-              {/* Address */}
-              <div className="space-y-2 md:col-span-2">
-                <Label htmlFor="buyer_address" className="flex items-center gap-1">Address</Label>
+              {/* Billing Address */}
+              <div className="space-y-2">
+                <Label htmlFor="buyer_billing" className="flex items-center gap-1">
+                  Billing Address
+                </Label>
                 <div className="relative">
-                  <MapPin className="absolute left-3 top-3.5 h-4 w-4 text-gray-500" />
+                  <Receipt className="absolute left-3 top-3.5 h-4 w-4 text-gray-500" />
                   <Textarea
-                    id="buyer_address"
-                    name="buyer_address"
-                    value={formData.buyer_address}
+                    id="buyer_billing"
+                    name="buyer_billing"
+                    value={formData.buyer_billing}
                     onChange={handleChange}
                     className="pl-10 pt-2"
-                    placeholder="Enter address"
+                    placeholder="Enter billing address (optional)"
+                    rows={3}
+                  />
+                </div>
+              </div>
+
+              {/* Shipping Address */}
+              <div className="space-y-2">
+                <Label htmlFor="buyer_shipping" className="flex items-center gap-1">
+                  Shipping Address
+                </Label>
+                <div className="relative">
+                  <Truck className="absolute left-3 top-3.5 h-4 w-4 text-gray-500" />
+                  <Textarea
+                    id="buyer_shipping"
+                    name="buyer_shipping"
+                    value={formData.buyer_shipping}
+                    onChange={handleChange}
+                    className="pl-10 pt-2"
+                    placeholder="Enter shipping address (optional)"
                     rows={3}
                   />
                 </div>

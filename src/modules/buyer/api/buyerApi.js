@@ -20,6 +20,9 @@ export const buyerApi = {
     if (buyerData.buyer_address) {
       formData.append("buyer_address", buyerData.buyer_address);
     }
+    formData.append("buyer_gst_no", buyerData.buyer_gst_no?.trim() || "");
+    formData.append("buyer_shipping", buyerData.buyer_shipping?.trim() || "");
+    formData.append("buyer_billing", buyerData.buyer_billing?.trim() || "");
     const response = await apiClient.post("/buyer", formData, {
       headers: {
         "Content-Type": "multipart/form-data",

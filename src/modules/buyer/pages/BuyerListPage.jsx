@@ -56,6 +56,12 @@ const BuyerListPage = () => {
       enableSorting: false,
     },
     {
+      header: "GST No",
+      accessorKey: "buyer_gst_no",
+      enableSorting: false,
+      cell: ({ row }) => row.original.buyer_gst_no || "-",
+    },
+    {
       header: "Status",
       accessorKey: "buyer_status",
       cell: ({ row }) => (
