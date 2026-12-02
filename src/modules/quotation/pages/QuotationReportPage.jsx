@@ -10,7 +10,7 @@ import {
   useRevQuotationQuery,
   useGetProductsForQuotationQuery,
 } from "../hooks/useQuotation";
-import { useProjectQuery } from "../../project/hooks/useProject";
+import { useProjectQuery, useRevProjectQuery } from "../../project/hooks/useProject";
 import { useActiveFloorsQuery } from "../../floor/hooks/useFloor";
 import { useActiveAreasQuery } from "../../area/hooks/useArea";
 import { useActiveServicesQuery } from "../../service/hooks/useService";
@@ -93,7 +93,8 @@ export default function QuotationReportPage() {
   // PROJECT id se project record khule — warna same numeric id wala QUOTATION
   // khul jata hai (ids alag sequences hai, e.g. project 5 = XYZ, quotation 5 = Manjunath).
   const isProject = searchParams.get("type") === "project";
-  const docLabel = isProject ? "Project" : "Quotation";
+  const isRevProject = searchParams.get("type") === "rev-project";
+  const docLabel = isProject || isRevProject ? "Project" : "Quotation";
   const [viewMode, setViewMode] = useState("presentation"); // 'presentation' | 'table'
   // Transient mode for the "PDF (No Price)" action — hides every monetary value
   // (rates, totals, net project cost, milestone amounts) only while printing.
@@ -170,7 +171,7 @@ export default function QuotationReportPage() {
   // Queries
   const { data: parentData, isLoading: parentLoading } = useQuotationQuery(
     id,
-    !isRevised && !isProject
+    !isRevised && !isProject && !isRevProject
   );
   const { data: revData, isLoading: revLoading } = useRevQuotationQuery(
     id,
@@ -179,6 +180,10 @@ export default function QuotationReportPage() {
   const { data: projectData, isLoading: projectLoading } = useProjectQuery(
     id,
     isProject
+  );
+  const { data: revProjectData, isLoading: revProjectLoading } = useRevProjectQuery(
+    id,
+    isRevProject
   );
   const { data: floorsData, isLoading: floorsLoading } = useActiveFloorsQuery();
   const { data: areasData, isLoading: areasLoading } = useActiveAreasQuery();
@@ -194,14 +199,16 @@ export default function QuotationReportPage() {
     Boolean(selectedPreparerApiId)
   );
 
-  const quotationDetail = isProject
-    ? projectData?.data
-    : isRevised
-      ? revData?.data
-      : parentData?.data;
+  const quotationDetail = isRevProject
+    ? revProjectData?.data
+    : isProject
+      ? projectData?.data
+      : isRevised
+        ? revData?.data
+        : parentData?.data;
 
   useEffect(() => {
-    if (isProject || !isSalesUser(authUser) || !quotationDetail) return;
+    if (isProject || isRevProject || !isSalesUser(authUser) || !quotationDetail) return;
     if (!isQuotationOwnedByUser(quotationDetail, authUser)) {
       navigate("/quotation-list", { replace: true });
     }
@@ -290,9 +297,10 @@ export default function QuotationReportPage() {
     );
 
   const isLoading =
-    (!isRevised && !isProject && parentLoading) ||
+    (!isRevised && !isProject && !isRevProject && parentLoading) ||
     (isRevised && revLoading) ||
     (isProject && projectLoading) ||
+    (isRevProject && revProjectLoading) ||
     floorsLoading ||
     areasLoading ||
     servicesLoading ||

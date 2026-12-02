@@ -1358,6 +1358,7 @@ const ProjectFormPage = () => {
     isDirty,
     onSave: saveWithoutNavigate,
     onDiscard: () => flushDraft(),
+    fallbackPath: "/project-list",
   });
 
   // Save ke baad previous screen (project list) par wapas jao (create aur edit dono me)

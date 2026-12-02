@@ -67,6 +67,9 @@ import RevQuotationListPage from "@/modules/quotation/pages/RevQuotationListPage
 import RevQuotationFormPage from "@/modules/quotation/pages/RevQuotationFormPage";
 import ProjectListPage from "@/modules/project/pages/ProjectListPage";
 import ProjectFormPage from "@/modules/project/pages/ProjectFormPage";
+import RevProjectListPage from "@/modules/project/pages/RevProjectListPage";
+import RevProjectFormPage from "@/modules/project/pages/RevProjectFormPage";
+import RevProjectProductSummaryPage from "@/modules/project/pages/RevProjectProductSummaryPage";
 import PaymentListPage from "@/modules/payment/pages/PaymentListPage";
 import PaymentOutstandingPage from "@/modules/payment/pages/PaymentOutstandingPage";
 import SalesTeamListPage from "@/modules/sales-team/pages/SalesTeamListPage";
@@ -484,6 +487,38 @@ function AppRoutes() {
             element={
               <Suspense fallback={<LoadingBar />}>
                 <ProjectFormPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/project-list/revised/:id"
+            element={
+              <Suspense fallback={<LoadingBar />}>
+                <RevProjectListPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/project-list/revised/:id/create"
+            element={
+              <Suspense fallback={<LoadingBar />}>
+                <RevProjectFormPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/project-list/revised/:id/edit/:revId"
+            element={
+              <Suspense fallback={<LoadingBar />}>
+                <RevProjectFormPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/project-list/revised/:id/product-summary/:revId"
+            element={
+              <Suspense fallback={<LoadingBar />}>
+                <RevProjectProductSummaryPage />
               </Suspense>
             }
           />

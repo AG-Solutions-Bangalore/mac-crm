@@ -344,9 +344,9 @@ const ProjectListPage = () => {
           size="icon"
           variant="outline"
           className="h-8 w-8"
-          onClick={() => navigate(`/project-list/edit/${p.id}`)}
-          title="Edit Project"
-          aria-label="Edit Project"
+          onClick={() => navigate(`/project-list/revised/${p.id}`)}
+          title="Revised Projects"
+          aria-label="Revised Projects"
         >
           <Edit className="h-4 w-4 shrink-0" />
         </Button>

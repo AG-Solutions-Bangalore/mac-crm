@@ -16,7 +16,12 @@ import { useLocation, useNavigate } from "react-router-dom";
  * @param {() => Promise<boolean>} onSave - bina navigate kiye save kare, success par true
  * @returns guard helpers + dialog state
  */
-export function useUnsavedChangesGuard({ isDirty, onSave, onDiscard }) {
+export function useUnsavedChangesGuard({
+  isDirty,
+  onSave,
+  onDiscard,
+  fallbackPath = "/quotation-list",
+}) {
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -143,12 +148,12 @@ export function useUnsavedChangesGuard({ isDirty, onSave, onDiscard }) {
         // dummy guard entry ko skip karke asli previous page par jao
         window.history.go(-2);
       } else {
-        navigate("/quotation-list");
+        navigate(fallbackPath);
       }
     } else if (pending.type === "callback" && typeof pending.fn === "function") {
       pending.fn();
     }
-  }, [navigate]);
+  }, [navigate, fallbackPath]);
 
   const handleStay = useCallback(() => {
     setDialogOpen(false);

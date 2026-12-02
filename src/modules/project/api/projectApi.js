@@ -218,4 +218,46 @@ export const projectApi = {
     });
     return response.data;
   },
+
+  // Revised Project CRUD
+  getRevProjects: async (projectId, page = 1, search = "", year = "") => {
+    let url = `/rev-project?id=${projectId}&page=${page}${search ? `&search=${encodeURIComponent(search)}` : ""}`;
+    if (year && year !== "all") {
+      url += `&year=${encodeURIComponent(year)}`;
+    }
+    const response = await apiClient.get(url);
+    return response.data;
+  },
+
+  getRevProjectById: async (id) => {
+    const response = await apiClient.get(`/rev-project/${id}`);
+    return response.data;
+  },
+
+  createRevProject: async (data) => {
+    const response = await apiClient.post("/rev-project", data);
+    return response.data;
+  },
+
+  updateRevProject: async (id, data) => {
+    const response = await apiClient.put(`/rev-project/${id}`, data);
+    return response.data;
+  },
+
+  deleteRevProject: async (id) => {
+    const response = await apiClient.delete(`/rev-project/${id}`);
+    return response.data;
+  },
+
+  updateRevProjectStatus: async (id, status) => {
+    const response = await apiClient.patch(`/rev-projects/${id}/status`, {
+      quotation_status: status,
+    });
+    return response.data;
+  },
+
+  deleteRevProjectSub: async (id) => {
+    const response = await apiClient.delete(`/rev-project-sub/${id}`);
+    return response.data;
+  },
 };
