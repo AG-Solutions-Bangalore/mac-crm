@@ -120,8 +120,8 @@ const RevisionHistoryDialog = ({
                   <TableHead className="w-10">#</TableHead>
                   <TableHead>Date</TableHead>
                   <TableHead>Time</TableHead>
-                  <TableHead>User</TableHead>
                   <TableHead>History Of</TableHead>
+                  <TableHead>User</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -136,10 +136,10 @@ const RevisionHistoryDialog = ({
                     <TableCell className="whitespace-nowrap tabular-nums">
                       {item.history_time || "-"}
                     </TableCell>
+                    <TableCell>{item.history_of || "-"}</TableCell>
                     <TableCell className="font-medium">
                       {item.user_name || "-"}
                     </TableCell>
-                    <TableCell>{item.history_of || "-"}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
