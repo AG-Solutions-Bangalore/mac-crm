@@ -13,6 +13,7 @@ import {
   Trash2,
   FilePlus2,
   History,
+  FolderKanban,
 } from "lucide-react";
 import DataTable from "@/components/common/data-table";
 import LoadingBar from "@/components/loader/loading-bar";
@@ -24,11 +25,25 @@ import RevisionHistoryDialog, {
 import { Button } from "@/components/ui/button";
 import PageHeader from "@/components/common/page-header";
 import ConfirmDialog from "@/components/common/confirm-dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from "@/components/ui/dialog";
 import { quotationApi } from "../api/quotationApi";
+import { projectApi } from "../../project/api/projectApi";
+import PaymentFields, {
+  createInitialPaymentForm,
+  validatePaymentForm,
+} from "@/modules/payment/components/PaymentFields";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   useRevQuotationsQuery,
   useApproveRevQuotationMutation,
   useDeleteRevQuotationMutation,
+  useUpdateQuotationStatusMutation,
   useQuotationQuery,
   useCyearQuery,
 } from "../hooks/useQuotation";
@@ -57,6 +72,14 @@ const RevQuotationListPage = () => {
   const [pendingApproveId, setPendingApproveId] = useState(null);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [pendingDeleteId, setPendingDeleteId] = useState(null);
+  const [convertDialogOpen, setConvertDialogOpen] = useState(false);
+  const [convertingRev, setConvertingRev] = useState(null);
+  const [convertPaymentForm, setConvertPaymentForm] = useState(
+    createInitialPaymentForm
+  );
+  const [convertPaymentErrors, setConvertPaymentErrors] = useState({});
+  const [isConverting, setIsConverting] = useState(false);
+  const queryClient = useQueryClient();
   const { openHistory: handleOpenHistory, dialogProps: historyDialogProps } =
     useRevisionHistory(quotationApi.getRevQuotationHistory);
 
@@ -74,6 +97,7 @@ const RevQuotationListPage = () => {
   } = useQuotationQuery(parentId);
   const approveMutation = useApproveRevQuotationMutation();
   const deleteMutation = useDeleteRevQuotationMutation();
+  const updateStatusMutation = useUpdateQuotationStatusMutation();
 
   const paginationData = responseData?.data;
   const rawRevQuotationList = paginationData?.data || [];
@@ -113,12 +137,144 @@ const RevQuotationListPage = () => {
     setConfirmOpen(true);
   };
 
+  const handleOpenConvertDialog = (rev) => {
+    setConvertingRev(rev);
+    setConvertPaymentForm(createInitialPaymentForm());
+    setConvertPaymentErrors({});
+    setConvertDialogOpen(true);
+  };
+
+  const handleConvertPaymentFieldChange = (field, value) => {
+    setConvertPaymentForm((prev) => ({ ...prev, [field]: value }));
+    if (convertPaymentErrors[field]) {
+      setConvertPaymentErrors((prev) => {
+        const next = { ...prev };
+        delete next[field];
+        return next;
+      });
+    }
+  };
+
+  const handleConfirmConvert = async () => {
+    if (!convertingRev) return;
+    const errors = validatePaymentForm(convertPaymentForm);
+    if (Object.keys(errors).length > 0) {
+      setConvertPaymentErrors(errors);
+      return;
+    }
+
+    setIsConverting(true);
+    try {
+      let fullQuote = convertingRev;
+      try {
+        const fullRevRes = await quotationApi.getRevQuotationById(convertingRev.id);
+        if (fullRevRes?.data) fullQuote = fullRevRes.data;
+      } catch (err) {
+        console.warn("Could not fetch full revised quotation details, using row data:", err);
+      }
+
+      const subs = (fullQuote.subs || []).map((item, idx) => ({
+        project_sub_sort: item.quotation_sub_sort ?? idx + 1,
+        project_sub_service_id: item.quotation_sub_service_id,
+        project_sub_floor_id: item.quotation_sub_floor_id,
+        project_sub_area_id: item.quotation_sub_area_id,
+        project_sub_product_id: item.quotation_sub_product_id,
+        project_sub_price: Number(item.quotation_sub_price) || 0,
+        project_sub_quantity: Number(item.quotation_sub_quantity) || 1,
+        project_sub_amount: Number(item.quotation_sub_amount) || 0,
+        project_sub_status: item.quotation_sub_status || "Pending",
+        project_sub_notes: item.quotation_sub_notes || "",
+        quotation_sub_sort: item.quotation_sub_sort ?? idx + 1,
+        quotation_sub_service_id: item.quotation_sub_service_id,
+        quotation_sub_floor_id: item.quotation_sub_floor_id,
+        quotation_sub_area_id: item.quotation_sub_area_id,
+        quotation_sub_product_id: item.quotation_sub_product_id,
+        quotation_sub_price: Number(item.quotation_sub_price) || 0,
+        quotation_sub_quantity: Number(item.quotation_sub_quantity) || 1,
+        quotation_sub_amount: Number(item.quotation_sub_amount) || 0,
+        quotation_sub_status: item.quotation_sub_status || "Pending",
+        quotation_sub_notes: item.quotation_sub_notes || "",
+      }));
+
+      const projectPayload = {
+        project_date: fullQuote.quotation_date || new Date().toISOString().split("T")[0],
+        price_validity_date: fullQuote.quotation_validity_date || "",
+        project_buyer_id: Number(fullQuote.quotation_buyer_id),
+        project_property_id: Number(fullQuote.quotation_property_id),
+        project_category_id: fullQuote.quotation_category_id || "",
+        project_service_id: fullQuote.quotation_service_id || "",
+        project_remarks: fullQuote.quotation_remarks || "",
+        project_status: "Project",
+        quotation_prepared_id: fullQuote.quotation_prepared_id ? Number(fullQuote.quotation_prepared_id) : null,
+        quotation_booing_confirmation: fullQuote.quotation_booing_confirmation ?? fullQuote.quotation_booking_confirmation ?? 30,
+        quotation_hardware: fullQuote.quotation_hardware ?? 60,
+        quotation_installation: fullQuote.quotation_installation ?? 10,
+        project_booing_confirmation: fullQuote.quotation_booing_confirmation ?? fullQuote.quotation_booking_confirmation ?? 30,
+        project_hardware: fullQuote.quotation_hardware ?? 60,
+        project_installation: fullQuote.quotation_installation ?? 10,
+        quotation_consultancy_design: Number(fullQuote.quotation_consultancy_design) || 0,
+        quotation_installation_amount: Number(fullQuote.quotation_installation_amount) || 0,
+        quotation_discount_amount: Number(fullQuote.quotation_discount_amount) || 0,
+        project_consultancy_design: Number(fullQuote.quotation_consultancy_design) || 0,
+        project_installation_amount: Number(fullQuote.quotation_installation_amount) || 0,
+        project_discount_amount: Number(fullQuote.quotation_discount_amount) || 0,
+        quotation_date: fullQuote.quotation_date || new Date().toISOString().split("T")[0],
+        quotation_validity_date: fullQuote.quotation_validity_date || "",
+        quotation_buyer_id: Number(fullQuote.quotation_buyer_id),
+        quotation_property_id: Number(fullQuote.quotation_property_id),
+        quotation_category_id: fullQuote.quotation_category_id || "",
+        quotation_service_id: fullQuote.quotation_service_id || "",
+        quotation_remarks: fullQuote.quotation_remarks || "",
+        quotation_status: "Project",
+        buyer_id: Number(fullQuote.quotation_buyer_id),
+        property_id: Number(fullQuote.quotation_property_id),
+        category_id: fullQuote.quotation_category_id || "",
+        service_id: fullQuote.quotation_service_id || "",
+        status: "Project",
+        subs,
+        payment_date: convertPaymentForm.payment_date,
+        payment_type: convertPaymentForm.payment_type,
+        payment_amount: Number(convertPaymentForm.payment_amount),
+        payment_reference: String(convertPaymentForm.payment_reference || "").trim(),
+        payment_remarks: String(convertPaymentForm.payment_remarks || "").trim(),
+      };
+
+      await projectApi.createProject(projectPayload);
+
+      await updateStatusMutation.mutateAsync({
+        id: parentId,
+        status: "Project",
+      });
+
+      queryClient.invalidateQueries({ queryKey: ["projects"] });
+      queryClient.invalidateQueries({ queryKey: ["quotations"] });
+      queryClient.invalidateQueries({ queryKey: ["payments"] });
+
+      setConvertDialogOpen(false);
+      setConvertingRev(null);
+      setConvertPaymentForm(createInitialPaymentForm());
+      setConvertPaymentErrors({});
+      toast.success("Revised quotation converted to Project successfully");
+      refetch();
+    } catch (error) {
+      toast.error(error?.response?.data?.message || error.message || "Failed to convert to Project");
+    } finally {
+      setIsConverting(false);
+    }
+  };
+
   const handleConfirmApprove = async () => {
     if (!pendingApproveId) return;
+    const approvedRow = revQuotationList.find(
+      (r) => Number(r.id) === Number(pendingApproveId)
+    );
     try {
       await approveMutation.mutateAsync(pendingApproveId);
       toast.success("Revised quotation approved successfully!");
       refetch();
+      if (approvedRow) {
+        handleOpenConvertDialog(approvedRow);
+      }
     } catch (error) {
       toast.error(error.message || "Failed to approve revised quotation");
     } finally {
@@ -324,7 +480,6 @@ const RevQuotationListPage = () => {
             )}
 
             {!isLocked &&
-              isLatestRevision &&
               !revQuotationList.some(
                 (q) => q.quotation_status === "Approved",
               ) &&
@@ -339,6 +494,20 @@ const RevQuotationListPage = () => {
                   aria-label="Approve & Finalize"
                 >
                   <Award className="h-4 w-4" />
+                </Button>
+              )}
+
+            {parentStatus !== "Project" &&
+              row.original.quotation_status === "Approved" && (
+                <Button
+                  size="icon"
+                  variant="outline"
+                  className="text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
+                  onClick={() => handleOpenConvertDialog(row.original)}
+                  title="Convert to Project"
+                  aria-label="Convert to Project"
+                >
+                  <FolderKanban className="h-4 w-4" />
                 </Button>
               )}
           </div>
@@ -463,6 +632,50 @@ const RevQuotationListPage = () => {
         description="Are you sure you want to delete this revised quotation? This action cannot be undone."
         confirmText="Delete"
       />
+      <Dialog
+        open={convertDialogOpen}
+        onOpenChange={(open) => {
+          if (!open && !isConverting) {
+            setConvertDialogOpen(false);
+            setConvertingRev(null);
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-[520px]">
+          <DialogHeader>
+            <DialogTitle>Convert to Project</DialogTitle>
+          </DialogHeader>
+          <div className="py-2">
+            <PaymentFields
+              form={convertPaymentForm}
+              errors={convertPaymentErrors}
+              onChange={handleConvertPaymentFieldChange}
+              disabled={isConverting}
+            />
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setConvertDialogOpen(false);
+                setConvertingRev(null);
+              }}
+              disabled={isConverting}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={handleConfirmConvert}
+              disabled={isConverting}
+            >
+              {isConverting ? "Converting..." : "Convert to Project"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <RevisionHistoryDialog
         {...historyDialogProps}
         title="Revised Quotation History"

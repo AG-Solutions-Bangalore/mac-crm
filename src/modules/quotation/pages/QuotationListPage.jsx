@@ -424,18 +424,6 @@ const QuotationListPage = () => {
         onClick: () => navigate(`/quotation-report/${q.id}`),
         extra: "text-slate-600 hover:text-slate-800",
       },
-      ...(isApproved
-        ? [
-            {
-              label: "Convert",
-              title: "Convert to Project",
-              icon: FolderKanban,
-              onClick: () => handleOpenConvertDialog(q),
-              extra:
-                "text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/30",
-            },
-          ]
-        : []),
     ];
 
     return (
