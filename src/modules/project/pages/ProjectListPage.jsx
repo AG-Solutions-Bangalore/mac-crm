@@ -370,16 +370,6 @@ const ProjectListPage = () => {
         >
           <IndianRupee className="h-4 w-4 shrink-0" />
         </Button>
-        <Button
-          size="icon"
-          variant="outline"
-          className="h-8 w-8 text-amber-600 hover:text-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950/30"
-          onClick={() => handleOpenHistory(p)}
-          title="View History"
-          aria-label="View History"
-        >
-          <History className="h-4 w-4 shrink-0" />
-        </Button>
         {isPending && (
           <Button
             size="icon"
