@@ -260,4 +260,9 @@ export const projectApi = {
     const response = await apiClient.delete(`/rev-project-sub/${id}`);
     return response.data;
   },
+
+  approveRevProject: async (id) => {
+    const response = await apiClient.put(`/rev-project-approved/${id}`);
+    return response.data;
+  },
 };

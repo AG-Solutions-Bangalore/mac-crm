@@ -206,3 +206,11 @@ export function useDeleteRevProjectSubMutation() {
     onSuccess: () => invalidateQueryKeys(queryClient, revProjectKeys),
   });
 }
+
+export function useApproveRevProjectMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: projectApi.approveRevProject,
+    onSuccess: () => invalidateQueryKeys(queryClient, revProjectKeys),
+  });
+}

@@ -2,6 +2,7 @@ import React, { useState, useMemo, useCallback } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeft,
+  Award,
   CalendarDays,
   Edit,
   FilePlus2,
@@ -11,8 +12,10 @@ import {
   Package,
 } from "lucide-react";
 import moment from "moment";
+import { toast } from "sonner";
 import DataTable from "@/components/common/data-table";
 import ApiErrorPage from "@/components/api-error/api-error";
+import ConfirmDialog from "@/components/common/confirm-dialog";
 import PageHeader from "@/components/common/page-header";
 import ToggleStatus from "@/components/toogle/status-toogle";
 import RevisionHistoryDialog, {
@@ -29,6 +32,7 @@ import {
 import {
   useProjectQuery,
   useRevProjectsQuery,
+  useApproveRevProjectMutation,
 } from "../hooks/useProject";
 import { projectApi } from "../api/projectApi";
 import { useCyearQuery } from "@/modules/quotation/hooks/useQuotation";
@@ -66,8 +70,15 @@ const RevProjectListPage = () => {
   const [page, setPage] = useState(1);
   const [searchTerm, setSearchTerm] = useState("");
   const [yearFilter, setYearFilter] = useState("all");
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [pendingApproveId, setPendingApproveId] = useState(null);
 
-  const { data: parentData } = useProjectQuery(parentId, Boolean(parentId));
+  const approveMutation = useApproveRevProjectMutation();
+
+  const { data: parentData, refetch: refetchParent } = useProjectQuery(
+    parentId,
+    Boolean(parentId)
+  );
   const parentProject = parentData?.data;
   const parentFinishWorkDate =
     parentProject?.quotation_finish_work_date ??
@@ -88,7 +99,7 @@ const RevProjectListPage = () => {
   } = useRevProjectsQuery(parentId, page, searchTerm, yearFilter, Boolean(parentId));
 
   // Unfiltered first page query to accurately identify the overall top 1 (newest/latest) revision
-  const { data: latestRevData } = useRevProjectsQuery(
+  const { data: latestRevData, refetch: refetchLatest } = useRevProjectsQuery(
     parentId,
     1,
     "",
@@ -130,6 +141,55 @@ const RevProjectListPage = () => {
     setYearFilter(value);
     setPage(1);
   }, []);
+
+  const handleApprove = useCallback((revId) => {
+    setPendingApproveId(revId);
+    setConfirmOpen(true);
+  }, []);
+
+  const handleConfirmApprove = async () => {
+    if (!pendingApproveId) return;
+    try {
+      const res = await approveMutation.mutateAsync(pendingApproveId);
+      if (res?.code && res.code !== 200 && res.code !== 201) {
+        toast.error(res?.message || "Failed to approve revised project");
+        return;
+      }
+
+      const targetItem = items.find(
+        (r) => Number(r.id) === Number(pendingApproveId)
+      );
+      const currentStatus =
+        targetItem?.quotation_status === "Pending" && isParentOngoing
+          ? "Ongoing"
+          : targetItem?.quotation_status || (isParentOngoing ? "Ongoing" : "Pending");
+
+      const nextLatestStatus =
+        currentStatus === "Ongoing" ? "Complete" : "Ongoing";
+
+      const oldRevisionsToCancel = items.filter(
+        (r) =>
+          Number(r.id) !== Number(pendingApproveId) &&
+          r.quotation_status !== "Cancel"
+      );
+
+      await Promise.all([
+        projectApi.updateRevProjectStatus(pendingApproveId, nextLatestStatus),
+        ...oldRevisionsToCancel.map((oldRev) =>
+          projectApi.updateRevProjectStatus(oldRev.id, "Cancel")
+        ),
+      ]);
+
+      toast.success(
+        res?.message || `Revised project approved (${nextLatestStatus})!`
+      );
+      await Promise.all([refetch(), refetchParent(), refetchLatest()]);
+    } catch (error) {
+      toast.error(error?.response?.data?.message || error.message || "Failed to approve revised project");
+    } finally {
+      setPendingApproveId(null);
+    }
+  };
 
   const columns = useMemo(
     () => [
@@ -349,12 +409,26 @@ const RevProjectListPage = () => {
               >
                 <History className="h-4 w-4 shrink-0" />
               </Button>
+
+              {canModifyRevision && item.quotation_status !== "Approved" && (
+                <Button
+                  size="icon"
+                  variant="outline"
+                  className="h-8 w-8 text-green-600 hover:text-green-700 hover:bg-green-50"
+                  onClick={() => handleApprove(item.id)}
+                  disabled={approveMutation.isPending}
+                  title="Approve"
+                  aria-label="Approve"
+                >
+                  <Award className="h-4 w-4 shrink-0" />
+                </Button>
+              )}
             </div>
           );
         },
       },
     ],
-    [isLocked, isParentComplete, isParentOngoing, latestRevId, navigate, openHistory, page, pageSize, parentId, refetch]
+    [approveMutation.isPending, handleApprove, isLocked, isParentComplete, isParentOngoing, latestRevId, navigate, openHistory, page, pageSize, parentId, refetch]
   );
 
   if (isError) {
@@ -447,6 +521,15 @@ const RevProjectListPage = () => {
             </SelectContent>
           </Select>
         }
+      />
+
+      <ConfirmDialog
+        isOpen={confirmOpen}
+        onClose={() => setConfirmOpen(false)}
+        onConfirm={handleConfirmApprove}
+        title="Approve Revised Project"
+        description="Are you sure you want to approve this revised project?"
+        confirmText="Approve"
       />
 
       <RevisionHistoryDialog {...dialogProps} />
