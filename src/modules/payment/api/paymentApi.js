@@ -10,6 +10,35 @@ export const extractPaymentList = (payload) => {
   return [];
 };
 
+export const extractPaymentPage = (payload) => {
+  const root = payload?.data ?? payload;
+  if (Array.isArray(root)) {
+    return {
+      rows: root,
+      currentPage: 1,
+      lastPage: 1,
+      total: root.length,
+      from: root.length ? 1 : 0,
+      perPage: root.length,
+    };
+  }
+
+  const rows = Array.isArray(root?.data)
+    ? root.data
+    : Array.isArray(root?.payments)
+      ? root.payments
+      : [];
+
+  return {
+    rows,
+    currentPage: Number(root?.current_page || 1),
+    lastPage: Number(root?.last_page || 1),
+    total: Number(root?.total ?? rows.length),
+    from: Number(root?.from || 0),
+    perPage: Number(root?.per_page || rows.length || 0),
+  };
+};
+
 const fetchListWithPagination = async (endpoint, params = {}) => {
   const searchParams = new URLSearchParams();
   Object.entries(params).forEach(([key, value]) => {
@@ -53,7 +82,21 @@ const fetchListWithPagination = async (endpoint, params = {}) => {
 };
 
 export const paymentApi = {
-  getPayments: async (params = {}) => fetchListWithPagination("/payment", params),
+  getPayments: async (page = 1, search = "", typeFilter = "") => {
+    const params = new URLSearchParams({ page: String(page) });
+    const normalizedType = String(typeFilter || "").trim();
+    const hasTypeFilter =
+      normalizedType && normalizedType.toLowerCase() !== "all";
+    const searchValue =
+      String(search || "").trim() ||
+      (hasTypeFilter ? normalizedType : "");
+
+    if (searchValue) params.set("search", searchValue);
+    if (hasTypeFilter) params.set("filter", normalizedType);
+
+    const response = await apiClient.get(`/payment?${params.toString()}`);
+    return response.data;
+  },
 
   getPaymentOutstanding: async () =>
     fetchListWithPagination("/getPaymentOutstanding"),
