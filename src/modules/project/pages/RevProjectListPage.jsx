@@ -262,13 +262,12 @@ const RevProjectListPage = () => {
           if (isLocked) {
             return (
               <span
-                className={`text-xs font-bold ${
-                  normalized === "pending"
+                className={`text-xs font-bold ${normalized === "pending"
                     ? "text-amber-500"
                     : normalized === "cancel" || normalized === "cancelled"
                       ? "text-red-500"
                       : "text-slate-500"
-                }`}
+                  }`}
               >
                 {status}
               </span>
@@ -348,7 +347,7 @@ const RevProjectListPage = () => {
                 title="Product Summary"
               >
                 <Package className="h-3.5 w-3.5 shrink-0" />
-                <span>Product Summary</span>
+
               </Button>
 
               <Button
@@ -398,8 +397,7 @@ const RevProjectListPage = () => {
         title="Revised Projects"
         description={
           parentProject
-            ? `${parentProject.quotation_ref || ""} ${
-                parentProject.buyer_name ? `• ${parentProject.buyer_name}` : ""
+            ? `${parentProject.quotation_ref || ""} ${parentProject.buyer_name ? `• ${parentProject.buyer_name}` : ""
               }`.trim()
             : "Manage project revisions (only latest revision can be edited or revised)"
         }
@@ -450,9 +448,9 @@ const RevProjectListPage = () => {
         addButton={
           !isLocked && !isLoading && items.length === 0
             ? {
-                label: "Add Revised Project",
-                to: `/project-list/revised/${parentId}/create`,
-              }
+              label: "Add Revised Project",
+              to: `/project-list/revised/${parentId}/create`,
+            }
             : undefined
         }
         extraButton={
