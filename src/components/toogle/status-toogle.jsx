@@ -24,7 +24,7 @@ const ToggleStatus = ({
   const isRestrictedUser = Number(user?.user_type) === 4;
   // Quotation / revised quotation / project status toggles are available to
   // every role. Other modules keep their existing role restrictions.
-  const isQuotationProjectEndpoint = /\/(quotations|rev-quotations|projects)\//.test(
+  const isQuotationProjectEndpoint = /\/(quotations|rev-quotations|projects|rev-projects)\//.test(
     apiUrl || ""
   );
   const canToggleStatus =

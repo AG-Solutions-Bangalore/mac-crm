@@ -20,6 +20,7 @@ import {
   ChevronDown,
 } from "lucide-react";
 import * as XLSX from "xlsx";
+import { buildClientFilenamePart } from "@/app/reports/quotation-xlsx";
 import { Skeleton } from "@/components/ui/skeleton";
 import { motion, AnimatePresence } from "framer-motion";
 
@@ -143,7 +144,13 @@ function Client() {
       { wch: 10 },
     ];
 
-    XLSX.writeFile(workbook, "Client_Report.xlsx");
+    const clientPart = buildClientFilenamePart(
+      reportData.map((item) => item?.name)
+    );
+    const fileName = clientPart
+      ? `Client_Report_${clientPart}.xlsx`
+      : "Client_Report.xlsx";
+    XLSX.writeFile(workbook, fileName);
   };
 
   return (

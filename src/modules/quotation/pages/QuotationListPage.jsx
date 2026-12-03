@@ -34,6 +34,10 @@ import {
 import { useActiveBuyersQuery } from "@/modules/buyer/hooks/useBuyer";
 import { quotationApi } from "../api/quotationApi";
 import { projectApi } from "../../project/api/projectApi";
+import PaymentFields, {
+  createInitialPaymentForm,
+  validatePaymentForm,
+} from "@/modules/payment/components/PaymentFields";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSelector } from "react-redux";
 import { toast } from "sonner";
@@ -141,12 +145,16 @@ const QuotationListPage = () => {
   const [validityDate, setValidityDate] = useState("");
   const [convertDialogOpen, setConvertDialogOpen] = useState(false);
   const [convertingQuotation, setConvertingQuotation] = useState(null);
+  const [convertPaymentForm, setConvertPaymentForm] = useState(() =>
+    createInitialPaymentForm()
+  );
+  const [convertPaymentErrors, setConvertPaymentErrors] = useState({});
+  const [isConverting, setIsConverting] = useState(false);
 
   const queryClient = useQueryClient();
   // Backend only recognizes specific status (Pending, Approved, Project, Cancel).
-  // For "Others" and "All", fetch "all" from API so client-side filter catches them.
-  const apiStatusParam =
-    statusFilter === "Others" || statusFilter === "all" ? "all" : statusFilter;
+  // "Others" bhi status param ke saath API call karta hai; client-side filter fallback rahega.
+  const apiStatusParam = statusFilter === "all" ? "all" : statusFilter;
   const apiSearch = selectedBuyer ? selectedBuyer : searchTerm;
   const { data: responseData, isLoading, isFetching, isError, refetch } = useQuotationsQuery(page, apiSearch, apiStatusParam, yearFilter);
   const updateValidateDateMutation = useUpdateQuotationValidateDateMutation();
@@ -177,11 +185,31 @@ const QuotationListPage = () => {
 
   const handleOpenConvertDialog = (quotation) => {
     setConvertingQuotation(quotation);
+    setConvertPaymentForm(createInitialPaymentForm());
+    setConvertPaymentErrors({});
     setConvertDialogOpen(true);
+  };
+
+  const handleConvertPaymentChange = (field, value) => {
+    setConvertPaymentForm((prev) => ({ ...prev, [field]: value }));
+    if (convertPaymentErrors[field]) {
+      setConvertPaymentErrors((prev) => {
+        const next = { ...prev };
+        delete next[field];
+        return next;
+      });
+    }
   };
 
   const handleConfirmConvert = async () => {
     if (!convertingQuotation) return;
+    const errors = validatePaymentForm(convertPaymentForm);
+    if (Object.keys(errors).length > 0) {
+      setConvertPaymentErrors(errors);
+      return;
+    }
+
+    setIsConverting(true);
     try {
       // 1. Fetch full quotation details with subs
       let fullQuote = convertingQuotation;
@@ -257,6 +285,13 @@ const QuotationListPage = () => {
         service_id: fullQuote.quotation_service_id || "",
         status: "Project",
         subs,
+        payment_date: convertPaymentForm.payment_date,
+        payment_type: convertPaymentForm.payment_type,
+        payment_amount: Number(convertPaymentForm.payment_amount),
+        payment_reference: String(
+          convertPaymentForm.payment_reference || ""
+        ).trim(),
+        payment_remarks: String(convertPaymentForm.payment_remarks || "").trim(),
       };
 
       await projectApi.createProject(projectPayload);
@@ -269,9 +304,12 @@ const QuotationListPage = () => {
 
       queryClient.invalidateQueries({ queryKey: ["projects"] });
       queryClient.invalidateQueries({ queryKey: ["quotations"] });
+      queryClient.invalidateQueries({ queryKey: ["payments"] });
 
       setConvertDialogOpen(false);
       setConvertingQuotation(null);
+      setConvertPaymentForm(createInitialPaymentForm());
+      setConvertPaymentErrors({});
       toast.success("Quotation converted to Project successfully");
       refetch();
     } catch (error) {
@@ -280,6 +318,8 @@ const QuotationListPage = () => {
           error.message ||
           "Failed to convert quotation to project"
       );
+    } finally {
+      setIsConverting(false);
     }
   };
 
@@ -383,18 +423,6 @@ const QuotationListPage = () => {
         onClick: () => navigate(`/quotation-report/${q.id}`),
         extra: "text-slate-600 hover:text-slate-800",
       },
-      ...(isApproved
-        ? [
-            {
-              label: "Convert",
-              title: "Convert to Project",
-              icon: FolderKanban,
-              onClick: () => handleOpenConvertDialog(q),
-              extra:
-                "text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/30",
-            },
-          ]
-        : []),
     ];
 
     return (
@@ -457,6 +485,11 @@ const QuotationListPage = () => {
         <div>
           <p className="text-muted-foreground">Date</p>
           <p className="font-medium">{formatDate(getQuotationDisplayDate(q))}</p>
+          {q.quotation_ref && (
+            <p className="text-[11px] text-muted-foreground font-medium">
+              {q.quotation_ref}
+            </p>
+          )}
         </div>
         <div>
           <p className="text-muted-foreground">Validity</p>
@@ -514,11 +547,19 @@ const QuotationListPage = () => {
       header: "Date",
       accessorKey: "quotation_date",
       size: 104,
-      cell: ({ row }) => (
-        <span className="whitespace-nowrap">
-          {formatDate(getQuotationDisplayDate(row.original))}
-        </span>
-      ),
+      cell: ({ row }) => {
+        const ref = row.original.quotation_ref;
+        return (
+          <div className="flex flex-col whitespace-nowrap">
+            <span>{formatDate(getQuotationDisplayDate(row.original))}</span>
+            {ref && (
+              <span className="text-[11px] text-muted-foreground font-medium">
+                {ref}
+              </span>
+            )}
+          </div>
+        );
+      },
     },
     {
       header: "Validity Date",
@@ -741,7 +782,7 @@ const QuotationListPage = () => {
       </Dialog>
 
       <Dialog open={convertDialogOpen} onOpenChange={setConvertDialogOpen}>
-        <DialogContent>
+        <DialogContent className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <FolderKanban className="h-5 w-5 text-emerald-600" />
@@ -778,19 +819,31 @@ const QuotationListPage = () => {
                 </div>
               </div>
             )}
+            <div className="space-y-3 rounded-lg border border-border p-3">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Payment Details
+              </p>
+              <PaymentFields
+                form={convertPaymentForm}
+                errors={convertPaymentErrors}
+                onChange={handleConvertPaymentChange}
+                disabled={isConverting}
+              />
+            </div>
           </div>
           <DialogFooter>
             <Button
               variant="outline"
               onClick={() => setConvertDialogOpen(false)}
+              disabled={isConverting}
             >
               Cancel
             </Button>
             <Button
               onClick={handleConfirmConvert}
-              disabled={updateStatusMutation.isPending}
+              disabled={isConverting || updateStatusMutation.isPending}
             >
-              {updateStatusMutation.isPending
+              {isConverting || updateStatusMutation.isPending
                 ? "Converting..."
                 : "Convert to Project"}
             </Button>

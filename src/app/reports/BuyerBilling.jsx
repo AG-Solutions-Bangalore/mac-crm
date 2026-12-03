@@ -34,6 +34,7 @@ import {
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import * as XLSX from "xlsx";
+import { buildClientFilenamePart } from "@/app/reports/quotation-xlsx";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Select,
@@ -172,7 +173,18 @@ function BuyerBilling() {
       { wch: 18 },
     ];
 
-    XLSX.writeFile(workbook, "Lead_Billing_Report.xlsx");
+    const selectedBuyerName =
+      buyerId && buyerId !== "all"
+        ? [
+            activeBuyers.find((b) => b.id?.toString() === buyerId?.toString())
+              ?.buyer_name || buyerRows[0]?.buyer_name,
+          ]
+        : buyerRows.map((item) => item.buyer_name);
+    const safeBuyerName = buildClientFilenamePart(selectedBuyerName);
+    const fileName = safeBuyerName
+      ? `Lead_Billing_Report_${safeBuyerName}.xlsx`
+      : "Lead_Billing_Report.xlsx";
+    XLSX.writeFile(workbook, fileName);
   };
 
   return (

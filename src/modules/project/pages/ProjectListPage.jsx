@@ -2,7 +2,11 @@ import React, { useState, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { usePersistedPage } from "@/hooks/usePersistedPage";
 import { usePersistedSearch } from "@/hooks/usePersistedSearch";
-import { Edit, FileText, CalendarDays, CalendarCheck, FolderKanban, X } from "lucide-react";
+import { Edit, FileText, CalendarDays, CalendarCheck, FolderKanban, X, IndianRupee, History } from "lucide-react";
+import ProjectPaymentDialog from "@/modules/payment/components/ProjectPaymentDialog";
+import RevisionHistoryDialog, {
+  useRevisionHistory,
+} from "@/components/common/revision-history-dialog";
 import DataTable from "@/components/common/data-table";
 import LoadingBar from "@/components/loader/loading-bar";
 import ApiErrorPage from "@/components/api-error/api-error";
@@ -28,63 +32,38 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   useAllProjectsQuery,
-  useProjectsQuery,
-  useOngoingProjectsQuery,
-  useCompleteProjectsQuery,
   useUpdateProjectStartDateMutation,
   useUpdateProjectFinishDateMutation,
 } from "../hooks/useProject";
+import {
+  getProjectStatus,
+  isCancelProjectStatus,
+  isCompleteProjectStatus,
+  isOngoingProjectStatus,
+  matchesProjectTabFilter,
+  normalizeProjectStatus,
+  projectApi,
+} from "../api/projectApi";
 import { useCyearQuery } from "../../quotation/hooks/useQuotation";
 import { useActiveBuyersQuery } from "@/modules/buyer/hooks/useBuyer";
 import moment from "moment";
+
+const PAGE_SIZE = 50;
 
 const STATUS_TABS = [
   { value: "All", label: "All", dotClass: "bg-slate-400" },
   { value: "Pending", label: "Pending", dotClass: "bg-amber-500" },
   { value: "Ongoing", label: "Ongoing", dotClass: "bg-sky-500" },
   { value: "Completed", label: "Completed", dotClass: "bg-emerald-500" },
+  { value: "Cancel", label: "Cancel", dotClass: "bg-red-500" },
 ];
 
-const normalizeProjectStatus = (value) =>
-  String(value ?? "").trim().toLowerCase();
-
-const getProjectStatus = (item) =>
-  item.project_status || item.status || item.quotation_status || "Project";
-
-const matchesStatusFilter = (item, filter) => {
-  const current = normalizeProjectStatus(getProjectStatus(item));
-  const target = normalizeProjectStatus(filter);
-  if (target === "cancel") {
-    return current === "cancel" || current === "cancelled";
-  }
-  return current === target;
-};
-
-const normalizeQueryResult = (payload) => {
+const normalizeProjectList = (payload) => {
   const root = payload?.data ?? payload;
-  if (Array.isArray(root)) {
-    return {
-      list: root,
-      isPaginated: false,
-      currentPage: 1,
-      lastPage: 1,
-      total: root.length,
-    };
-  }
-  const list = Array.isArray(root?.data)
-    ? root.data
-    : Array.isArray(root?.projects)
-      ? root.projects
-      : [];
-  return {
-    list,
-    isPaginated: Boolean(
-      root && (root.current_page !== undefined || root.last_page !== undefined)
-    ),
-    currentPage: root?.current_page || 1,
-    lastPage: root?.last_page || 1,
-    total: root?.total ?? list.length,
-  };
+  if (Array.isArray(root)) return root;
+  if (Array.isArray(root?.data)) return root.data;
+  if (Array.isArray(root?.projects)) return root.projects;
+  return [];
 };
 
 const matchesSearch = (item, term) => {
@@ -92,11 +71,25 @@ const matchesSearch = (item, term) => {
   if (!q) return true;
   return [
     item.buyer_name,
+    item.buyer_mobile,
     item.project_name,
     item.property_name,
     item.quotation_no,
     item.project_no,
+    item.quotation_ref,
+    item.quotation_ref_rev,
     item.id,
+    item.project_amount,
+    item.quotation_amount,
+    item.project_category_name,
+    item.quotation_category_name,
+    item.category_name,
+    item.project_service_name,
+    item.quotation_service_name,
+    item.service_name,
+    item.quotation_status,
+    item.project_status,
+    item.status,
   ].some((value) => String(value ?? "").toLowerCase().includes(q));
 };
 
@@ -108,9 +101,9 @@ const ProjectListPage = () => {
   const [yearFilter, setYearFilter] = useState("all");
   const [completedStatusFilter, setCompletedStatusFilterState] = useState(() => {
     try {
-      return sessionStorage.getItem("project-completed-status-filter") || "complete";
+      return sessionStorage.getItem("project-completed-status-filter") || "all";
     } catch {
-      return "complete";
+      return "all";
     }
   });
   const setCompletedStatusFilter = useCallback((value) => {
@@ -135,6 +128,16 @@ const ProjectListPage = () => {
     }
   });
 
+  const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
+  const [paymentProject, setPaymentProject] = useState(null);
+  const { openHistory: handleOpenHistory, dialogProps: historyDialogProps } =
+    useRevisionHistory(projectApi.getRevProjectHistory);
+
+  const handleOpenPaymentDialog = (project) => {
+    setPaymentProject(project);
+    setPaymentDialogOpen(true);
+  };
+
   const handleSelectBuyer = (buyerName) => {
     if (!buyerName) {
       handleClearBuyer();
@@ -143,7 +146,7 @@ const ProjectListPage = () => {
     setSelectedBuyer(buyerName);
     try {
       localStorage.setItem("SelectedProjectBuyer", buyerName);
-    } catch {}
+    } catch { }
     setPage(1);
   };
 
@@ -152,32 +155,10 @@ const ProjectListPage = () => {
     try {
       localStorage.removeItem("SelectedProjectBuyer");
       localStorage.removeItem("SeletedBuyer");
-    } catch {}
+    } catch { }
     setPage(1);
   };
 
-  const { data: buyersData, isLoading: buyersLoading } = useActiveBuyersQuery();
-  const buyers = Array.isArray(buyersData?.data)
-    ? buyersData.data
-    : Array.isArray(buyersData)
-      ? buyersData
-      : [];
-
-  const uniqueBuyers = useMemo(() => {
-    const seen = new Set();
-    const list = [];
-    buyers.forEach((b) => {
-      if (!b || !b.buyer_name) return;
-      const trimmed = b.buyer_name.trim();
-      if (!trimmed || seen.has(trimmed)) return;
-      seen.add(trimmed);
-      list.push(b);
-    });
-    if (selectedBuyer && !seen.has(selectedBuyer.trim())) {
-      list.unshift({ id: "saved_buyer", buyer_name: selectedBuyer });
-    }
-    return list;
-  }, [buyers, selectedBuyer]);
   const [dateDialogOpen, setDateDialogOpen] = useState(false);
   const [selectedProject, setSelectedProject] = useState(null);
   const [dateField, setDateField] = useState("start");
@@ -186,80 +167,75 @@ const ProjectListPage = () => {
   const updateStartDateMutation = useUpdateProjectStartDateMutation();
   const updateFinishDateMutation = useUpdateProjectFinishDateMutation();
 
-  const pendingQuery = useProjectsQuery(
-    page,
-    selectedBuyer || searchTerm,
-    "Pending",
-    yearFilter,
-    statusFilter === "Pending"
-  );
-  const allQuery = useAllProjectsQuery(
-    page,
-    selectedBuyer || searchTerm,
-    yearFilter,
-    statusFilter === "All"
-  );
-  const ongoingQuery = useOngoingProjectsQuery(
-    page,
-    selectedBuyer || searchTerm,
-    yearFilter,
-    statusFilter === "Ongoing"
-  );
-  const completedQuery = useCompleteProjectsQuery(
-    page,
-    selectedBuyer || searchTerm,
-    yearFilter,
-    statusFilter === "Completed"
-  );
-
-  const activeQuery =
-    statusFilter === "All"
-      ? allQuery
-      : statusFilter === "Ongoing"
-        ? ongoingQuery
-        : statusFilter === "Completed"
-          ? completedQuery
-          : pendingQuery;
-
   const {
     data: responseData,
     isLoading,
     isFetching,
     isError,
     refetch,
-  } = activeQuery;
+  } = useAllProjectsQuery(yearFilter);
 
-  const {
-    list: rawProjectList,
-    isPaginated,
-    currentPage,
-    lastPage,
-    total,
-  } = normalizeQueryResult(responseData);
+  const rawProjectList = useMemo(
+    () => normalizeProjectList(responseData),
+    [responseData]
+  );
 
-  const yearScopedList = yearFilter && yearFilter !== "all"
-    ? rawProjectList.filter((item) => String(item.year || "").trim() === String(yearFilter).trim())
-    : rawProjectList;
-  const searchedList =
-    statusFilter === "Pending"
-      ? yearScopedList
-      : yearScopedList.filter((item) => matchesSearch(item, searchTerm));
-  const projectList =
-    statusFilter === "Pending"
-      ? searchedList.filter((item) => matchesStatusFilter(item, "Pending"))
-      : statusFilter === "Completed"
-        ? searchedList.filter((item) => {
-            const normalized = normalizeProjectStatus(getProjectStatus(item));
-            if (completedStatusFilter === "cancel") {
-              return normalized === "cancel" || normalized === "cancelled";
-            }
-            return (
-              normalized === "completed" ||
-              normalized === "complete" ||
-              normalized === "finished"
-            );
-          })
-        : searchedList;
+  const uniqueBuyers = useMemo(() => {
+    const seen = new Set();
+    const list = [];
+    rawProjectList.forEach((item) => {
+      const trimmed = String(item?.buyer_name || "").trim();
+      if (!trimmed || seen.has(trimmed)) return;
+      seen.add(trimmed);
+      list.push({
+        id: item.quotation_buyer_id || item.buyer_id || trimmed,
+        buyer_name: trimmed,
+      });
+    });
+    if (selectedBuyer && !seen.has(selectedBuyer.trim())) {
+      list.unshift({ id: "saved_buyer", buyer_name: selectedBuyer });
+    }
+    return list.sort((a, b) => a.buyer_name.localeCompare(b.buyer_name));
+  }, [rawProjectList, selectedBuyer]);
+
+  const filteredProjectList = useMemo(() => {
+    const normalizedYear = String(yearFilter || "").trim();
+    const normalizedBuyer = selectedBuyer.trim().toLowerCase();
+
+    return rawProjectList.filter((item) => {
+      if (normalizedYear && normalizedYear !== "all") {
+        if (String(item.year || "").trim() !== normalizedYear) return false;
+      }
+      if (normalizedBuyer) {
+        if (String(item.buyer_name || "").trim().toLowerCase() !== normalizedBuyer) {
+          return false;
+        }
+      }
+      if (!matchesProjectTabFilter(item, statusFilter, completedStatusFilter)) {
+        return false;
+      }
+      return matchesSearch(item, searchTerm);
+    });
+  }, [
+    rawProjectList,
+    yearFilter,
+    selectedBuyer,
+    statusFilter,
+    completedStatusFilter,
+    searchTerm,
+  ]);
+
+  const total = filteredProjectList.length;
+  const lastPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const currentPage = Math.min(Math.max(1, page), lastPage);
+  const projectList = useMemo(
+    () =>
+      filteredProjectList.slice(
+        (currentPage - 1) * PAGE_SIZE,
+        currentPage * PAGE_SIZE
+      ),
+    [filteredProjectList, currentPage]
+  );
 
   const isOngoingTab = normalizeProjectStatus(statusFilter) === "ongoing";
   const isCompletedTab = normalizeProjectStatus(statusFilter) === "completed";
@@ -271,8 +247,8 @@ const ProjectListPage = () => {
       field === "start"
         ? project.project_start_date || ""
         : project.quotation_finish_work_date ||
-            project.project_finish_work_date ||
-            ""
+        project.project_finish_work_date ||
+        ""
     );
     setDateDialogOpen(true);
   };
@@ -307,11 +283,15 @@ const ProjectListPage = () => {
   const formatDate = (value) =>
     value ? moment(value).format("DD-MM-YYYY") : "—";
 
-  const truncateCell = (value) => {
+  const truncateCell = (value, full = false) => {
     if (!value) return <span className="text-slate-400">-</span>;
     return (
       <span
-        className="line-clamp-2 break-words [overflow-wrap:anywhere]"
+        className={
+          full
+            ? "break-words text-[11px] leading-tight [overflow-wrap:anywhere]"
+            : "line-clamp-2 break-words [overflow-wrap:anywhere]"
+        }
         title={value}
       >
         {value}
@@ -326,19 +306,10 @@ const ProjectListPage = () => {
     if (normalized === "project") {
       return <span className="pill pill-in_progress">Project</span>;
     }
-    if (
-      normalized === "ongoing" ||
-      normalized === "in progress" ||
-      normalized === "in_progress" ||
-      normalized === "running"
-    ) {
+    if (isOngoingProjectStatus(normalized)) {
       return <span className="pill pill-in_progress">Ongoing</span>;
     }
-    if (
-      normalized === "completed" ||
-      normalized === "complete" ||
-      normalized === "finished"
-    ) {
+    if (isCompleteProjectStatus(normalized)) {
       return <span className="pill pill-approved">Completed</span>;
     }
     if (normalized === "approved") {
@@ -350,18 +321,12 @@ const ProjectListPage = () => {
     if (normalized === "pending") {
       return <span className="pill pill-pending">Pending</span>;
     }
-    if (normalized === "cancel" || normalized === "cancelled") {
+    if (isCancelProjectStatus(normalized)) {
       return <span className="pill pill-rejected">Cancel</span>;
     }
 
     return <span className="pill pill-draft">{status}</span>;
   };
-
-  const isOngoingStatus = (normalized) =>
-    normalized === "ongoing" ||
-    normalized === "in progress" ||
-    normalized === "in_progress" ||
-    normalized === "running";
 
   const renderActions = (p) => {
     const normalizedTab = normalizeProjectStatus(statusFilter);
@@ -371,8 +336,8 @@ const ProjectListPage = () => {
       ? rowStatus === "pending"
       : normalizedTab === "pending";
     const isOngoing = isAllTab
-      ? isOngoingStatus(rowStatus)
-      : isOngoingStatus(normalizedTab);
+      ? isOngoingProjectStatus(rowStatus)
+      : isOngoingProjectStatus(normalizedTab);
 
     return (
       <div className="flex flex-nowrap items-center gap-1">
@@ -380,9 +345,9 @@ const ProjectListPage = () => {
           size="icon"
           variant="outline"
           className="h-8 w-8"
-          onClick={() => navigate(`/project-list/edit/${p.id}`)}
-          title="Edit Project"
-          aria-label="Edit Project"
+          onClick={() => navigate(`/project-list/revised/${p.id}`)}
+          title="Revised Projects"
+          aria-label="Revised Projects"
         >
           <Edit className="h-4 w-4 shrink-0" />
         </Button>
@@ -395,6 +360,16 @@ const ProjectListPage = () => {
           aria-label="View Report"
         >
           <FileText className="h-4 w-4 shrink-0" />
+        </Button>
+        <Button
+          size="icon"
+          variant="outline"
+          className="h-8 w-8 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
+          onClick={() => handleOpenPaymentDialog(p)}
+          title="Payments"
+          aria-label="Payments"
+        >
+          <IndianRupee className="h-4 w-4 shrink-0" />
         </Button>
         {isPending && (
           <Button
@@ -431,9 +406,12 @@ const ProjectListPage = () => {
           <p className="truncate text-sm font-semibold">
             {p.buyer_name || "—"}
           </p>
-          <p className="truncate text-xs text-muted-foreground">
-            {p.property_name || "—"}
-          </p>
+
+          {p.buyer_mobile && (
+            <p className="truncate text-xs text-muted-foreground">
+              {p.buyer_mobile}
+            </p>
+          )}
         </div>
         <div className="shrink-0">{renderStatus(p)}</div>
       </div>
@@ -444,6 +422,11 @@ const ProjectListPage = () => {
           <p className="font-medium">
             {formatDate(p.project_date || p.quotation_date)}
           </p>
+          {p.quotation_ref && (
+            <p className="text-[11px] text-muted-foreground font-medium">
+              {p.quotation_ref}
+            </p>
+          )}
         </div>
         <div>
           <p className="text-muted-foreground">Price Validity</p>
@@ -459,18 +442,10 @@ const ProjectListPage = () => {
               : "—"}
           </p>
         </div>
-        {isOngoingTab && (
-          <div>
-            <p className="text-muted-foreground">Project Start Date</p>
-            <p className="font-medium">{formatDate(p.project_start_date)}</p>
-          </div>
-        )}
-        {isCompletedTab && (
-          <div>
-            <p className="text-muted-foreground">Project Start Date</p>
-            <p className="font-medium">{formatDate(p.project_start_date)}</p>
-          </div>
-        )}
+        <div>
+          <p className="text-muted-foreground">Start Date</p>
+          <p className="font-medium">{formatDate(p.project_start_date)}</p>
+        </div>
         {isCompletedTab && (
           <div>
             <p className="text-muted-foreground">Finish Date</p>
@@ -483,28 +458,10 @@ const ProjectListPage = () => {
         )}
       </div>
 
-      {(p.project_category_name ||
-        p.quotation_category_name ||
-        p.category_name ||
-        p.project_service_name ||
+      {(p.project_service_name ||
         p.quotation_service_name ||
         p.service_name) && (
-        <div className="space-y-1 text-xs">
-          {(p.project_category_name ||
-            p.quotation_category_name ||
-            p.category_name) && (
-            <p className="line-clamp-2 break-words [overflow-wrap:anywhere]">
-              <span className="font-medium text-muted-foreground">
-                Categories:{" "}
-              </span>
-              {p.project_category_name ||
-                p.quotation_category_name ||
-                p.category_name}
-            </p>
-          )}
-          {(p.project_service_name ||
-            p.quotation_service_name ||
-            p.service_name) && (
+          <div className="space-y-1 text-xs">
             <p className="line-clamp-2 break-words [overflow-wrap:anywhere]">
               <span className="font-medium text-muted-foreground">
                 Services:{" "}
@@ -513,13 +470,12 @@ const ProjectListPage = () => {
                 p.quotation_service_name ||
                 p.service_name}
             </p>
-          )}
-        </div>
-      )}
+          </div>
+        )}
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
         <span className="text-[11px] text-muted-foreground">
-          #{(page - 1) * 50 + index + 1}
+          #{(currentPage - 1) * PAGE_SIZE + index + 1}
         </span>
         {renderActions(p)}
       </div>
@@ -532,7 +488,7 @@ const ProjectListPage = () => {
       id: "sl_no",
       size: 48,
       meta: { className: "hidden 2xl:table-cell" },
-      cell: ({ row }) => (page - 1) * 50 + row.index + 1,
+      cell: ({ row }) => (currentPage - 1) * PAGE_SIZE + row.index + 1,
     },
     {
       header: "Date",
@@ -540,11 +496,28 @@ const ProjectListPage = () => {
       size: 104,
       cell: ({ row }) => {
         const d = row.original.project_date || row.original.quotation_date;
+        const ref = row.original.quotation_ref;
         return (
-          <span className="whitespace-nowrap">
-            {d ? moment(d).format("DD-MM-YYYY") : "-"}
-          </span>
+          <div className="flex flex-col whitespace-nowrap">
+            <span>{d ? moment(d).format("DD-MM-YYYY") : "-"}</span>
+            {ref && (
+              <span className="text-[11px] text-muted-foreground font-medium">
+                {ref}
+              </span>
+            )}
+          </div>
         );
+      },
+    },
+    {
+      header: "Start Date",
+      accessorKey: "project_start_date",
+      size: 110,
+      cell: ({ row }) => {
+        const val = row.original.project_start_date;
+        return val
+          ? moment(val).format("DD-MM-YYYY")
+          : <span className="text-slate-400">-</span>;
       },
     },
     {
@@ -588,7 +561,7 @@ const ProjectListPage = () => {
     {
       header: "Lead",
       accessorKey: "buyer_name",
-      size: 160,
+      size: 120,
       cell: ({ row }) => {
         const name = row.original.buyer_name;
         const mobile = row.original.buyer_mobile;
@@ -616,66 +589,46 @@ const ProjectListPage = () => {
       },
     },
     {
-      header: "Property",
-      accessorKey: "property_name",
-      size: 130,
-      cell: ({ row }) => truncateCell(row.original.property_name),
-    },
-    {
-      header: "Categories",
-      accessorKey: "category_name",
-      size: 150,
+      header: "Services",
+      accessorKey: "service_name",
+      size: 200,
       cell: ({ row }) =>
         truncateCell(
-          row.original.project_category_name ||
-            row.original.quotation_category_name ||
-            row.original.category_name
+          row.original.project_service_name ||
+          row.original.quotation_service_name ||
+          row.original.service_name,
+          true
         ),
     },
     {
       header: "Amount (₹)",
       accessorKey: "project_amount",
-      size: 100,
+      size: 96,
       cell: ({ row }) => {
         const val = row.original.project_amount || row.original.quotation_amount;
         return (
-          <span className="whitespace-nowrap">
+          <span className="whitespace-nowrap text-[11px] tabular-nums">
             {val ? `₹${Number(val).toLocaleString("en-IN")}` : "-"}
           </span>
         );
       },
     },
-    ...(isOngoingTab || isCompletedTab
-      ? [
-          {
-            header: "Project Start Date",
-            accessorKey: "project_start_date",
-            size: 110,
-            cell: ({ row }) => {
-              const val = row.original.project_start_date;
-              return val
-                ? moment(val).format("DD-MM-YYYY")
-                : <span className="text-slate-400">-</span>;
-            },
-          },
-        ]
-      : []),
     ...(isCompletedTab
       ? [
-          {
-            header: "Finish Date",
-            accessorKey: "project_finish_work_date",
-            size: 110,
-            cell: ({ row }) => {
-              const val =
-                row.original.project_finish_work_date ||
-                row.original.quotation_finish_work_date;
-              return val
-                ? moment(val).format("DD-MM-YYYY")
-                : <span className="text-slate-400">-</span>;
-            },
+        {
+          header: "Finish Date",
+          accessorKey: "project_finish_work_date",
+          size: 110,
+          cell: ({ row }) => {
+            const val =
+              row.original.project_finish_work_date ||
+              row.original.quotation_finish_work_date;
+            return val
+              ? moment(val).format("DD-MM-YYYY")
+              : <span className="text-slate-400">-</span>;
           },
-        ]
+        },
+      ]
       : []),
     {
       header: "Status",
@@ -686,7 +639,7 @@ const ProjectListPage = () => {
     {
       header: "Actions",
       accessorKey: "actions",
-      size: 130,
+      size: 175,
       enableSorting: false,
       cell: ({ row }) => renderActions(row.original),
     },
@@ -729,6 +682,7 @@ const ProjectListPage = () => {
 
       <DataTable
         isLoading={isLoading || isFetching}
+        fitWidth
         mobileCard={renderMobileCard}
         extraButtonFullWidthOnMobile
         beforeColumns={
@@ -740,7 +694,7 @@ const ProjectListPage = () => {
             >
               <SelectTrigger className="h-9 w-full sm:w-[180px] pr-8 text-xs sm:text-sm">
                 <SelectValue
-                  placeholder={buyersLoading ? "Loading..." : "Select Buyer"}
+                  placeholder={isLoading ? "Loading..." : "Select Buyer"}
                 />
               </SelectTrigger>
               <SelectContent className="max-h-60 overflow-y-auto">
@@ -780,6 +734,7 @@ const ProjectListPage = () => {
                   <SelectValue placeholder="Status" />
                 </SelectTrigger>
                 <SelectContent>
+                  <SelectItem value="all">All</SelectItem>
                   <SelectItem value="complete">Complete</SelectItem>
                   <SelectItem value="cancel">Cancel</SelectItem>
                 </SelectContent>
@@ -809,7 +764,7 @@ const ProjectListPage = () => {
         data={projectList}
         columns={columns}
         searchPlaceholder="Search Projects..."
-        pageSize={50}
+        pageSize={PAGE_SIZE}
         searchValue={searchTerm}
         onSearchChange={(val) => {
           setSearchTerm(val);
@@ -862,6 +817,15 @@ const ProjectListPage = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ProjectPaymentDialog
+        open={paymentDialogOpen}
+        onOpenChange={setPaymentDialogOpen}
+        project={paymentProject}
+      />
+      <RevisionHistoryDialog
+        {...historyDialogProps}
+        title="Project Revision History"
+      />
     </div>
   );
 };

@@ -4,8 +4,18 @@ import { Link, useLocation } from "react-router-dom";
 export function Breadcrumbs({ onBack }) {
   const location = useLocation();
   const pathnames = location.pathname.split("/").filter((x) => x);
+  const reportType = new URLSearchParams(location.search).get("type");
 
   const visiblePathnames = pathnames.slice(0, 2);
+
+  const formatSegment = (name) => {
+    if (name === "quotation-report") {
+      if (reportType === "project") return "Project Report";
+      if (reportType === "rev-project") return "Revised Project Report";
+      if (reportType === "rev") return "Revised Quotation Report";
+    }
+    return name.replace(/-/g, " ");
+  };
 
   return (
     <div className="flex items-center gap-2">
@@ -28,7 +38,7 @@ export function Breadcrumbs({ onBack }) {
                 <div key={name} className="flex items-center">
                   {index === 0 ? (
                     <Link className="text-muted-foreground hover:text-foreground capitalize">
-                      {name.replace(/-/g, " ")}
+                      {formatSegment(name)}
                     </Link>
                   ) : (
                     <span className="font-medium text-foreground capitalize"></span>

@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useMemo, useCallback } from "react"
 import { createPortal } from "react-dom";
 import {
   Building2,
+  Layers,
   MapPin,
   Search,
   Pin,
@@ -12,16 +13,18 @@ import {
 
 /**
  * TimelineLineNavigator
- * Ultra-performant, zero-lag quick jump navigator for Quotation Floor & Area lines.
+ * Ultra-performant, zero-lag quick jump navigator for Quotation Service, Floor & Area lines.
  */
 const TimelineLineNavigator = ({
-  type = "floor", // "floor" | "area"
+  type = "floor", // "service" | "floor" | "area"
   serviceIndex = 0,
   serviceName = "",
   floorIndex = 0,
   floorName = "",
+  services = [], // servicesState (when type="service")
   floors = [], // srv.floors
   areas = [], // floor.areas (when type="area")
+  serviceOptions = [], // API services
   floorOptions = [], // API floors
   areaOptions = [], // API areas
   allFloors = [], // srv.floors (passed when type="area" for sibling floor navigation)
@@ -98,9 +101,11 @@ const TimelineLineNavigator = ({
         el.scrollIntoView({ behavior: "smooth", block: "start" });
 
         const ringClasses =
-          flashType === "floor"
-            ? ["ring-2", "ring-blue-500", "ring-offset-2", "bg-blue-50/25", "dark:bg-blue-950/25"]
-            : ["ring-2", "ring-amber-500", "ring-offset-2", "bg-amber-50/25", "dark:bg-amber-950/25"];
+          flashType === "service"
+            ? ["ring-2", "ring-indigo-500", "ring-offset-2", "bg-indigo-50/25", "dark:bg-indigo-950/25"]
+            : flashType === "floor"
+              ? ["ring-2", "ring-blue-500", "ring-offset-2", "bg-blue-50/25", "dark:bg-blue-950/25"]
+              : ["ring-2", "ring-amber-500", "ring-offset-2", "bg-amber-50/25", "dark:bg-amber-950/25"];
 
         el.classList.add(...ringClasses);
         setTimeout(() => {
@@ -164,11 +169,20 @@ const TimelineLineNavigator = ({
   }, [clearTimer]);
 
   // Helpers (only used when open)
+  const resolveServiceName = useCallback(
+    (srv, idx) => {
+      const id = srv?.serviceId?.toString();
+      const match = serviceOptions?.find((s) => s.id?.toString() === id);
+      return match?.service_name || srv?.serviceName || `Service #${idx + 1}`;
+    },
+    [serviceOptions]
+  );
+
   const resolveFloorName = useCallback(
     (flr, idx) => {
       const id = flr?.floorId?.toString();
       const match = floorOptions?.find((f) => f.id?.toString() === id);
-      return match?.property_floor || `Floor #${idx + 1}`;
+      return match?.property_floor || flr?.floorName || `Floor #${idx + 1}`;
     },
     [floorOptions]
   );
@@ -177,7 +191,7 @@ const TimelineLineNavigator = ({
     (ar, idx) => {
       const id = ar?.areaId?.toString();
       const match = areaOptions?.find((a) => a.id?.toString() === id);
-      return match?.property_area || `Area #${idx + 1}`;
+      return match?.property_area || ar?.areaName || `Area #${idx + 1}`;
     },
     [areaOptions]
   );
@@ -198,6 +212,30 @@ const TimelineLineNavigator = ({
     if (!flr?.areas) return 0;
     return flr.areas.reduce((sum, ar) => sum + (ar.products?.length || 0), 0);
   };
+
+  const getServiceTotal = (srv) => {
+    if (!srv?.floors) return 0;
+    return srv.floors.reduce((sum, flr) => sum + getFloorTotal(flr), 0);
+  };
+
+  const getServiceProductCount = (srv) => {
+    if (!srv?.floors) return 0;
+    return srv.floors.reduce((sum, flr) => sum + getFloorProductCount(flr), 0);
+  };
+
+  // Filtered lists (lazy evaluated only when open)
+  const filteredServices = useMemo(() => {
+    if (!isOpen || type !== "service") return [];
+    if (!searchQuery.trim()) return services;
+    const q = searchQuery.toLowerCase().trim();
+    return services.filter((srv, idx) => {
+      const sName = resolveServiceName(srv, idx).toLowerCase();
+      if (sName.includes(q)) return true;
+      return srv.floors?.some((flr, fIdx) =>
+        resolveFloorName(flr, fIdx).toLowerCase().includes(q)
+      );
+    });
+  }, [isOpen, type, searchQuery, services, resolveServiceName, resolveFloorName]);
 
   // Filtered lists (lazy evaluated only when open)
   const filteredFloors = useMemo(() => {
@@ -222,13 +260,18 @@ const TimelineLineNavigator = ({
     );
   }, [isOpen, type, searchQuery, areas, resolveAreaName]);
 
+  const isService = type === "service";
   const isFloor = type === "floor";
-  const titleText = isFloor
-    ? "Browse Floors"
-    : `Areas in ${floorName || resolveFloorName(allFloors[floorIndex], floorIndex)}`;
-  const subtitleText = isFloor
-    ? serviceName || `Service #${serviceIndex + 1}`
-    : `${serviceName || `Service #${serviceIndex + 1}`} › ${floorName || `Floor #${floorIndex + 1}`}`;
+  const titleText = isService
+    ? "Browse Services"
+    : isFloor
+      ? "Browse Floors"
+      : `Areas in ${floorName || resolveFloorName(allFloors[floorIndex], floorIndex)}`;
+  const subtitleText = isService
+    ? "All Services"
+    : isFloor
+      ? serviceName || `Service #${serviceIndex + 1}`
+      : `${serviceName || `Service #${serviceIndex + 1}`} › ${floorName || `Floor #${floorIndex + 1}`}`;
 
   return (
     <>
@@ -240,20 +283,24 @@ const TimelineLineNavigator = ({
         ref={triggerRef}
         onMouseEnter={handleMouseEnter}
         onMouseLeave={handleMouseLeave}
-        title={`Hover to browse ${isFloor ? "floors & areas" : "areas"}`}
+        title={`Hover to browse ${isService ? "services & floors" : isFloor ? "floors & areas" : "areas"}`}
         className="absolute -left-[7px] top-0 bottom-0 w-[16px] cursor-pointer z-20 select-none group/tline"
       >
         {/* Visual guide line highlight on hover (pointer-events-none avoids mouseout flickering) */}
         <div
           className={`pointer-events-none absolute left-[6px] top-0 bottom-0 w-[2.5px] rounded-full transition-colors duration-100 ${
-            isFloor
-              ? "bg-transparent group-hover/tline:bg-blue-600 dark:group-hover/tline:bg-blue-400 group-hover/tline:shadow-[0_0_8px_rgba(37,99,235,0.7)]"
-              : "border-l-2 border-dashed border-transparent group-hover/tline:border-amber-500 dark:group-hover/tline:border-amber-400 group-hover/tline:shadow-[0_0_8px_rgba(245,158,11,0.7)]"
+            isService
+              ? "bg-transparent group-hover/tline:bg-indigo-600 dark:group-hover/tline:bg-indigo-400 group-hover/tline:shadow-[0_0_8px_rgba(79,70,229,0.7)]"
+              : isFloor
+                ? "bg-transparent group-hover/tline:bg-blue-600 dark:group-hover/tline:bg-blue-400 group-hover/tline:shadow-[0_0_8px_rgba(37,99,235,0.7)]"
+                : "border-l-2 border-dashed border-transparent group-hover/tline:border-amber-500 dark:group-hover/tline:border-amber-400 group-hover/tline:shadow-[0_0_8px_rgba(245,158,11,0.7)]"
           } ${
             isOpen
-              ? isFloor
-                ? "bg-blue-600 shadow-[0_0_8px_rgba(37,99,235,0.7)]"
-                : "border-l-2 border-dashed border-amber-500 shadow-[0_0_8px_rgba(245,158,11,0.7)]"
+              ? isService
+                ? "bg-indigo-600 shadow-[0_0_8px_rgba(79,70,229,0.7)]"
+                : isFloor
+                  ? "bg-blue-600 shadow-[0_0_8px_rgba(37,99,235,0.7)]"
+                  : "border-l-2 border-dashed border-amber-500 shadow-[0_0_8px_rgba(245,158,11,0.7)]"
               : ""
           }`}
         />
@@ -276,20 +323,24 @@ const TimelineLineNavigator = ({
             {/* Header */}
             <div
               className={`p-3 border-b flex items-center justify-between ${
-                isFloor
-                  ? "bg-gradient-to-r from-blue-50/90 to-slate-50/50 dark:from-blue-950/40 dark:to-slate-900 border-blue-100 dark:border-slate-800"
-                  : "bg-gradient-to-r from-amber-50/90 to-slate-50/50 dark:from-amber-950/40 dark:to-slate-900 border-amber-100 dark:border-slate-800"
+                isService
+                  ? "bg-gradient-to-r from-indigo-50/90 to-slate-50/50 dark:from-indigo-950/40 dark:to-slate-900 border-indigo-100 dark:border-slate-800"
+                  : isFloor
+                    ? "bg-gradient-to-r from-blue-50/90 to-slate-50/50 dark:from-blue-950/40 dark:to-slate-900 border-blue-100 dark:border-slate-800"
+                    : "bg-gradient-to-r from-amber-50/90 to-slate-50/50 dark:from-amber-950/40 dark:to-slate-900 border-amber-100 dark:border-slate-800"
               }`}
             >
               <div className="flex items-center gap-2 min-w-0">
                 <div
                   className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                    isFloor
-                      ? "bg-blue-600 text-white"
-                      : "bg-amber-600 text-white"
+                    isService
+                      ? "bg-indigo-600 text-white"
+                      : isFloor
+                        ? "bg-blue-600 text-white"
+                        : "bg-amber-600 text-white"
                   }`}
                 >
-                  {isFloor ? <Building2 size={15} /> : <MapPin size={15} />}
+                  {isService ? <Layers size={15} /> : isFloor ? <Building2 size={15} /> : <MapPin size={15} />}
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
@@ -298,12 +349,18 @@ const TimelineLineNavigator = ({
                     </span>
                     <span
                       className={`text-[10px] font-semibold px-1.5 py-0.2 rounded-full ${
-                        isFloor
-                          ? "bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300"
-                          : "bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300"
+                        isService
+                          ? "bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300"
+                          : isFloor
+                            ? "bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300"
+                            : "bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300"
                       }`}
                     >
-                      {isFloor ? `${floors.length} Floors` : `${areas.length} Areas`}
+                      {isService
+                        ? `${services.length} ${services.length === 1 ? "Service" : "Services"}`
+                        : isFloor
+                          ? `${floors.length} Floors`
+                          : `${areas.length} Areas`}
                     </span>
                   </div>
                   <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
@@ -350,8 +407,8 @@ const TimelineLineNavigator = ({
               </div>
             </div>
 
-            {/* Quick Search (shown if items > 3) */}
-            {((isFloor && floors.length > 2) || (!isFloor && areas.length > 3)) && (
+            {/* Quick Search (always shown for service, or if items > 2/3) */}
+            {(isService || (isFloor && floors.length > 2) || (!isService && !isFloor && areas.length > 3)) && (
               <div className="p-2 border-b dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50">
                 <div className="relative">
                   <Search
@@ -362,7 +419,13 @@ const TimelineLineNavigator = ({
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder={isFloor ? "Filter floors or areas..." : "Filter areas..."}
+                    placeholder={
+                      isService
+                        ? "Filter services or floors..."
+                        : isFloor
+                          ? "Filter floors or areas..."
+                          : "Filter areas..."
+                    }
                     className="w-full pl-7 pr-2 py-1 text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md focus:outline-none focus:ring-1 focus:ring-primary"
                   />
                 </div>
@@ -371,6 +434,100 @@ const TimelineLineNavigator = ({
 
             {/* Content List */}
             <div className="max-h-[300px] overflow-y-auto p-2 space-y-1.5 text-xs">
+              {/* SERVICE MODE: List of services with their nested floors */}
+              {isService && (
+                <>
+                  {filteredServices.length === 0 ? (
+                    <div className="text-center py-4 text-slate-400 text-xs">
+                      No matching services found
+                    </div>
+                  ) : (
+                    filteredServices.map((srv, sIdx) => {
+                      const originalIndex = services.indexOf(srv);
+                      const sNum = originalIndex !== -1 ? originalIndex : sIdx;
+                      const sDisplayName = resolveServiceName(srv, sNum);
+                      const sFloorCount = srv.floors?.length || 0;
+                      const sProdCount = getServiceProductCount(srv);
+                      const sTotal = getServiceTotal(srv);
+
+                      return (
+                        <div
+                          key={sNum}
+                          className="group border border-slate-100 dark:border-slate-800/80 rounded-lg p-2 hover:border-indigo-200 dark:hover:border-indigo-900 bg-slate-50/40 dark:bg-slate-900/40 hover:bg-indigo-50/30 dark:hover:bg-indigo-950/20 transition-colors"
+                        >
+                          <div
+                            onClick={() =>
+                              scrollToTarget(`quotation-service-${sNum}`, "service")
+                            }
+                            className="flex items-center justify-between cursor-pointer"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="w-5 h-5 rounded-full bg-indigo-100 dark:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300 flex items-center justify-center text-[10px] font-bold shrink-0">
+                                {sNum + 1}
+                              </span>
+                              <div className="min-w-0">
+                                <div className="font-semibold text-slate-800 dark:text-slate-200 truncate group-hover:text-indigo-600 dark:group-hover:text-indigo-400">
+                                  {sDisplayName}
+                                </div>
+                                <div className="text-[10px] text-slate-400">
+                                  {sFloorCount} {sFloorCount === 1 ? "floor" : "floors"} • {sProdCount} {sProdCount === 1 ? "item" : "items"}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 shrink-0 pl-2">
+                              {sTotal > 0 && (
+                                <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                                  ₹{sTotal.toLocaleString("en-IN")}
+                                </span>
+                              )}
+                              <ArrowRight
+                                size={12}
+                                className="text-slate-400 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 group-hover:translate-x-0.5 transition-transform"
+                              />
+                            </div>
+                          </div>
+
+                          {srv.floors && srv.floors.length > 0 && (
+                            <div className="flex flex-wrap gap-1 mt-2 pt-1.5 border-t border-slate-100 dark:border-slate-800/60">
+                              {srv.floors.map((flr, fIdx) => {
+                                const fDisplayName = resolveFloorName(flr, fIdx);
+                                const fItemCount = getFloorProductCount(flr);
+                                return (
+                                  <button
+                                    key={fIdx}
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      scrollToTarget(
+                                        `quotation-floor-${sNum}-${fIdx}`,
+                                        "floor"
+                                      );
+                                    }}
+                                    className="px-2 py-0.5 rounded text-[10px] font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 text-slate-700 dark:text-slate-300 hover:text-blue-800 dark:hover:text-blue-300 transition-colors flex items-center gap-1"
+                                    title={`Jump to ${fDisplayName}`}
+                                  >
+                                    <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" />
+                                    <span className="truncate max-w-[100px]">
+                                      {fDisplayName}
+                                    </span>
+                                    {fItemCount > 0 && (
+                                      <span className="text-slate-400 text-[9px]">
+                                        ({fItemCount})
+                                      </span>
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </>
+              )}
+
               {/* FLOOR MODE: List of floors with their nested areas */}
               {isFloor && (
                 <>
@@ -471,7 +628,7 @@ const TimelineLineNavigator = ({
               )}
 
               {/* AREA MODE: List of areas in the current floor */}
-              {!isFloor && (
+              {type === "area" && (
                 <>
                   {filteredAreas.length === 0 ? (
                     <div className="text-center py-4 text-slate-400 text-xs">

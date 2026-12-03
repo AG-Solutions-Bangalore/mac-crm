@@ -14,10 +14,10 @@ export function useProjectsQuery(page = 1, search = "", status = "all", year = "
   });
 }
 
-export function useAllProjectsQuery(page = 1, search = "", year = "all", enabled = true) {
+export function useAllProjectsQuery(year = "all", enabled = true) {
   return useQuery({
-    queryKey: ["projects", "all", page, search, year],
-    queryFn: () => projectApi.getAllProjects(page, search, year),
+    queryKey: ["projects", "all", year],
+    queryFn: () => projectApi.getAllProjects(year),
     enabled,
     placeholderData: keepPreviousData,
     staleTime: 1000 * 60 * 5,
@@ -128,5 +128,89 @@ export function useDeleteProjectSubMutation() {
     mutationFn: projectApi.deleteProjectSub,
     onSuccess: () =>
       invalidateQueryKeys(queryClient, [...projectListKeys, ["project"]]),
+  });
+}
+
+const revProjectKeys = [...projectListKeys, ["project"], ["rev-projects"], ["rev-project"]];
+
+export function useRevProjectsQuery(projectId, page = 1, search = "", year = "all", enabled = true) {
+  const normalizedId = projectId?.toString() || "";
+  return useQuery({
+    queryKey: ["rev-projects", normalizedId, page, search, year],
+    queryFn: () => projectApi.getRevProjects(projectId, page, search, year),
+    enabled: !!projectId && enabled,
+    placeholderData: keepPreviousData,
+    staleTime: 1000 * 60 * 5,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: false,
+    retry: 1,
+  });
+}
+
+export function useRevProjectQuery(id, enabled = true) {
+  const normalizedId = id?.toString() || "";
+  return useQuery({
+    queryKey: ["rev-project", normalizedId],
+    queryFn: () => projectApi.getRevProjectById(id),
+    enabled: !!normalizedId && enabled,
+    staleTime: 1000 * 60 * 5,
+    refetchOnWindowFocus: false,
+    retry: 1,
+  });
+}
+
+export function useCreateRevProjectMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: projectApi.createRevProject,
+    onSuccess: () => invalidateQueryKeys(queryClient, revProjectKeys),
+  });
+}
+
+export function useUpdateRevProjectMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, data }) => projectApi.updateRevProject(id, data),
+    onSuccess: (_, variables) =>
+      invalidateQueryKeys(queryClient, [
+        ...revProjectKeys,
+        ["rev-project", variables.id?.toString()],
+      ]),
+  });
+}
+
+export function useUpdateRevProjectStatusMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, status }) => projectApi.updateRevProjectStatus(id, status),
+    onSuccess: (_, variables) =>
+      invalidateQueryKeys(queryClient, [
+        ...revProjectKeys,
+        ["rev-project", variables.id?.toString()],
+      ]),
+  });
+}
+
+export function useDeleteRevProjectMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: projectApi.deleteRevProject,
+    onSuccess: () => invalidateQueryKeys(queryClient, revProjectKeys),
+  });
+}
+
+export function useDeleteRevProjectSubMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: projectApi.deleteRevProjectSub,
+    onSuccess: () => invalidateQueryKeys(queryClient, revProjectKeys),
+  });
+}
+
+export function useApproveRevProjectMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: projectApi.approveRevProject,
+    onSuccess: () => invalidateQueryKeys(queryClient, revProjectKeys),
   });
 }

@@ -15,6 +15,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import ProductThumbnail from "@/components/common/product-thumbnail";
+import { deriveFeePercentage } from "@/utils/milestoneUtils";
 import logoImg from "@/assets/logo.png";
 
 const formatWarranty = (val) => {
@@ -65,6 +66,8 @@ export default function CompactTableView({
   netTotal,
   formatMoney,
 }) {
+  const consultancyPct = deriveFeePercentage(consultancyFee, grandTotal, 5);
+  const installationPct = deriveFeePercentage(installationFee, grandTotal, 10);
   return (
     <div
       className="makc-page makc-page-dynamic makc-compact-view space-y-6 w-full py-4 px-4 md:px-6"
@@ -106,7 +109,7 @@ export default function CompactTableView({
           style={{ background: LIGHT.cardBg, borderColor: LIGHT.cardBorder, color: LIGHT.pageText }}
         >
           <CardHeader className="pb-2">
-            <CardDescription style={{ color: LIGHT.mutedText }}>Consultancy & Design</CardDescription>
+            <CardDescription style={{ color: LIGHT.mutedText }}>Consultancy & Design ({consultancyPct}%)</CardDescription>
             <CardTitle className="text-2xl font-bold" style={{ color: LIGHT.gold }}>{formatMoney(consultancyFee)}</CardTitle>
           </CardHeader>
         </Card>
@@ -115,7 +118,7 @@ export default function CompactTableView({
           style={{ background: LIGHT.cardBg, borderColor: LIGHT.cardBorder, color: LIGHT.pageText }}
         >
           <CardHeader className="pb-2">
-            <CardDescription style={{ color: LIGHT.mutedText }}>Installation</CardDescription>
+            <CardDescription style={{ color: LIGHT.mutedText }}>Installation ({installationPct}%)</CardDescription>
             <CardTitle className="text-2xl font-bold" style={{ color: LIGHT.gold }}>{formatMoney(installationFee)}</CardTitle>
           </CardHeader>
         </Card>
@@ -265,8 +268,8 @@ export default function CompactTableView({
               >
                 {[
                   { label: "Grand Total", value: formatMoney(grandTotal), color: LIGHT.headingText },
-                  { label: "Consultancy & Design", value: formatMoney(consultancyFee), color: LIGHT.bodyText },
-                  { label: "Installation", value: formatMoney(installationFee), color: LIGHT.bodyText },
+                  { label: `Consultancy & Design (${consultancyPct}%)`, value: formatMoney(consultancyFee), color: LIGHT.bodyText },
+                  { label: `Installation (${installationPct}%)`, value: formatMoney(installationFee), color: LIGHT.bodyText },
                   ...(discountAmount > 0
                     ? [{ label: `Discount (${discountPct}%)`, value: `− ${formatMoney(discountAmount)}`, color: LIGHT.green }]
                     : []),

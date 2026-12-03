@@ -1,6 +1,7 @@
 import React from "react";
 import { MapPin, Phone, Mail, Home, Layers ,Building2, Smartphone  } from "lucide-react";
 import ProductThumbnail from "@/components/common/product-thumbnail";
+import { deriveFeePercentage } from "@/utils/milestoneUtils";
 import logoImg from "@/assets/logo.png";
 
 // ─── Shared font — ui-sans-serif on every text in this document ─────────────
@@ -58,8 +59,9 @@ function TH({ children, align = "left", width, isLight, nowrap = false, classNam
         fontSize: "10.5px", fontWeight: 800, letterSpacing: "0.02em",
         fontFamily: FONT,
         color: "#1e4a7a",
-        borderBottom: "1px solid #c9dcee",
-        borderRight: "1px solid #e2e8f0",
+        borderBottom: "1px solid #475569",
+        borderRight: "1px solid #475569",
+        borderLeft: "1px solid #475569",
         background: "#eaf0f7",
         width: width,
         overflowWrap: "break-word",
@@ -81,8 +83,9 @@ function TD({ children, align = "left", style: s, isLight, rowSpan, className = 
         textAlign: align, padding: "8px 10px",
         fontSize: "10.5px", color: isLight ? "#1e293b" : "#e2e8f0",
         fontFamily: FONT,
-        borderBottom: isLight ? "1px solid #f1f5f9" : "1px solid rgba(255,255,255,0.05)",
-        borderRight: isLight ? "1px solid #eef2f7" : undefined,
+        borderBottom: isLight ? "1px solid #475569" : "1px solid rgba(255,255,255,0.05)",
+        borderRight: isLight ? "1px solid #475569" : undefined,
+        borderLeft: isLight ? "1px solid #475569" : undefined,
         overflowWrap: "break-word",
         ...s,
       }}
@@ -130,7 +133,9 @@ function FloorSectionHeader({ floorName, colSpan = 8 }) {
         fontFamily: FONT,
         color: "#1e4a7a",
         background: "#d7e9f7",
-        borderBottom: "1px solid #bcd7ef",
+        borderBottom: "1px solid #475569",
+        borderLeft: "1px solid #475569",
+        borderRight: "1px solid #475569",
         letterSpacing: "0.01em",
         lineHeight: 1.3,
       }}
@@ -213,7 +218,7 @@ export default function DynamicProposalDocument({
     refLabel: isLight ? "#64748b" : "#94a3b8",
     refNo: isLight ? "#0284c7" : "#38bdf8",
     cardBg: isLight ? "#ffffff" : "rgba(15,23,42,0.85)",
-    cardBorder: isLight ? "1px solid #e2e8f0" : "1px solid rgba(255,255,255,0.08)",
+    cardBorder: isLight ? "1px solid #475569" : "1px solid rgba(255,255,255,0.08)",
     cardShadow: isLight ? "0 4px 16px rgba(0,0,0,0.04)" : "0 4px 20px rgba(0,0,0,0.3)",
     tableHeadBg: isLight ? "#f8fafc" : "rgba(10,16,28,0.95)",
     groupRowBg: isLight ? "rgba(2,132,199,0.03)" : "rgba(14,165,233,0.07)",
@@ -352,6 +357,7 @@ export default function DynamicProposalDocument({
                   key={gi}
                   style={{
                     border: t.cardBorder,
+                    borderBottom: t.cardBorder,
                     borderRadius: "10px",
                     overflow: "hidden",
                     background: t.cardBg,
@@ -364,7 +370,7 @@ export default function DynamicProposalDocument({
                   {/* Fluid table — fills the section width with wrapping text,
                     so no per-section scrollbar is needed on any screen size */}
                   <div className="makc-doc-table-wrap">
-                    <table className="makc-proposal-table" style={{ width: "100%", borderCollapse: "collapse", tableLayout: "auto" }}>
+                    <table className="makc-proposal-table" style={{ width: "100%", borderCollapse: "collapse", borderStyle: "hidden", tableLayout: "auto" }}>
                       <thead style={{ background: "#eaf0f7" }}>
                         <tr>
                           <TH align="center" width="4%" isLight={isLight} nowrap>S.No</TH>
@@ -489,7 +495,7 @@ export default function DynamicProposalDocument({
                         display: "flex", justifyContent: "space-between", alignItems: "center",
                         padding: "8px 18px",
                         background: "#f1f5f9",
-                        borderTop: "1px solid #e2e8f0",
+                        borderTop: "1px solid #475569",
                       }}
                     >
                       <span style={{ fontSize: "11px", fontWeight: 800, color: "#1e4a7a", textTransform: "uppercase", letterSpacing: "0.04em" }}>
@@ -529,8 +535,16 @@ export default function DynamicProposalDocument({
               >
                 {[
                   { label: "Grand Total", value: formatMoney(grandTotal), color: t.summaryRowVal },
-                  { label: "Consultancy & Design", value: formatMoney(consultancyFee), color: t.summaryRowSubVal },
-                  { label: "Installation", value: formatMoney(installationFee), color: t.summaryRowSubVal },
+                  {
+                    label: `Consultancy & Design (${deriveFeePercentage(consultancyFee, grandTotal, 5)}%)`,
+                    value: formatMoney(consultancyFee),
+                    color: t.summaryRowSubVal,
+                  },
+                  {
+                    label: `Installation (${deriveFeePercentage(installationFee, grandTotal, 10)}%)`,
+                    value: formatMoney(installationFee),
+                    color: t.summaryRowSubVal,
+                  },
                 ].map((row, i) => (
                   <div
                     key={i}

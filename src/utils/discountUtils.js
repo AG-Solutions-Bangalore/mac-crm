@@ -6,6 +6,12 @@ export const normalizeDiscountPct = (value) => {
   return Math.min(number, 100);
 };
 
+export const normalizeDiscountAmount = (value) => {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number <= 0) return 0;
+  return Math.round(number);
+};
+
 export const hardwareExGst = (hardwareTotal) => {
   const total = Number(hardwareTotal) || 0;
   return total > 0 ? total / (1 + GST_RATE) : 0;
@@ -23,6 +29,18 @@ export const deriveDiscountPct = (hardwareTotal, discountAmount) => {
   return Math.round((amount / base) * 10000) / 100;
 };
 
+export const calculateGrossPayable = ({
+  hardwareTotal = 0,
+  consultancyAmount = 0,
+  installationAmount = 0,
+}) => {
+  const total =
+    (Number(hardwareTotal) || 0) +
+    (Number(consultancyAmount) || 0) +
+    (Number(installationAmount) || 0);
+  return Math.round(total);
+};
+
 export const calculateNetPayable = ({
   hardwareTotal = 0,
   consultancyAmount = 0,
@@ -30,9 +48,10 @@ export const calculateNetPayable = ({
   discountAmount = 0,
 }) => {
   const total =
-    (Number(hardwareTotal) || 0) +
-    (Number(consultancyAmount) || 0) +
-    (Number(installationAmount) || 0) -
-    (Number(discountAmount) || 0);
-  return Math.round(total);
+    calculateGrossPayable({
+      hardwareTotal,
+      consultancyAmount,
+      installationAmount,
+    }) - (Number(discountAmount) || 0);
+  return Math.max(0, Math.round(total));
 };
