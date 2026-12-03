@@ -1,4 +1,18 @@
-const BLUE = "3A3EA2";
+const BLUE = "1E3A8A";
+const NAVY_ACCENT = "1E3A8A";
+const AMBER_BG = "FEF3C7";
+const AMBER_TEXT = "92400E";
+const GOLD_TEXT = "FDE047";
+const GOLD_BORDER = "F59E0B";
+const RED_DARK = "991B1B";
+const RED_BG = "FEE2E2";
+const TEAL_DARK = "166534";
+const TEAL_BG = "DCFCE7";
+const GREEN_DARK = "166534";
+const GREEN_BG = "DCFCE7";
+const SLATE_BG = "F8FAFC";
+const SLATE_SUB = "F1F5F9";
+const BORDER_COLOR = "CBD5E1";
 const TITLE = "EXPERIENCE THE SMART LIVING";
 
 const HEADERS = [
@@ -14,7 +28,7 @@ const HEADERS = [
   "Warranty",
 ];
 
-const COL_WIDTHS = [7, 6, 12.44, 12.78, 15, 28.11, 9.66, 8.55, 10.66, 11.44, 9.33];
+const COL_WIDTHS = [7, 8, 22, 16, 20, 34, 11, 13, 15, 13, 13];
 
 export const xml = (value) =>
   String(value ?? "")
@@ -123,14 +137,15 @@ export const createCell = ({ row, col, value = "", style = 0, formula, number = 
 
 const buildSheetModel = ({ items, totals = {} }) => {
   const rows = new Map();
+  const rowHeights = new Map();
   const merges = [];
   const categoryTotalRows = [];
   const applications = groupItems(items);
   let currentRow = 1;
 
   const addCell = (row, col, payload) => {
-    if (!rows.has(row)) rows.set(row, []);
-    rows.get(row).push(createCell({ row, col, ...payload }));
+    if (!rows.has(row)) rows.set(row, new Map());
+    rows.get(row).set(col, createCell({ row, col, ...payload }));
   };
 
   const styleRange = (row, startCol, endCol, style) => {
@@ -139,11 +154,14 @@ const buildSheetModel = ({ items, totals = {} }) => {
     }
   };
 
+  rowHeights.set(currentRow, 28);
   addCell(currentRow, 1, { value: TITLE, style: 1 });
   HEADERS.forEach((header, index) => {
     addCell(currentRow, index + 2, { value: header, style: 2 });
   });
   currentRow += 1;
+
+  let dataRowIndex = 0;
 
   applications.forEach((application, appIndex) => {
     const appStart = currentRow;
@@ -155,7 +173,22 @@ const buildSheetModel = ({ items, totals = {} }) => {
         const areaStart = currentRow;
 
         area.items.forEach((item, itemIndex) => {
-          addCell(currentRow, 2, { value: item.serial, style: 3, number: true });
+          const isZebra = dataRowIndex % 2 === 1;
+          const centerStyle = isZebra ? 15 : 3;
+          const productStyle = isZebra ? 16 : 4;
+          const qtyStyle = isZebra ? 17 : 5;
+          const amountStyle = isZebra ? 18 : 14;
+          const estimatedLines = Math.max(
+            1,
+            Math.ceil(String(item.product || "").length / 30),
+          );
+          rowHeights.set(currentRow, Math.max(22, estimatedLines * 15 + 6));
+
+          addCell(currentRow, 2, {
+            value: item.serial,
+            style: centerStyle,
+            number: true,
+          });
           addCell(currentRow, 3, {
             value: currentRow === appStart ? application.name : "",
             style: 3,
@@ -168,13 +201,26 @@ const buildSheetModel = ({ items, totals = {} }) => {
             value: itemIndex === 0 ? area.name : "",
             style: 3,
           });
-          addCell(currentRow, 6, { value: item.product, style: 4 });
-          addCell(currentRow, 7, { value: item.quantity, style: 5, number: true });
-          addCell(currentRow, 8, { value: item.price, style: 5, number: true });
-          addCell(currentRow, 9, { value: item.totalPrice, style: 5, number: true });
-          addCell(currentRow, 10, { value: item.brand, style: 3 });
-          addCell(currentRow, 11, { value: item.warranty, style: 3 });
+          addCell(currentRow, 6, { value: item.product, style: productStyle });
+          addCell(currentRow, 7, {
+            value: item.quantity,
+            style: qtyStyle,
+            number: true,
+          });
+          addCell(currentRow, 8, {
+            value: item.price,
+            style: amountStyle,
+            number: true,
+          });
+          addCell(currentRow, 9, {
+            value: item.totalPrice,
+            style: amountStyle,
+            number: true,
+          });
+          addCell(currentRow, 10, { value: item.brand, style: centerStyle });
+          addCell(currentRow, 11, { value: item.warranty, style: centerStyle });
           currentRow += 1;
+          dataRowIndex += 1;
         });
 
         const areaEnd = currentRow - 1;
@@ -194,7 +240,9 @@ const buildSheetModel = ({ items, totals = {} }) => {
       .flatMap((area) => area.items)
       .reduce((sum, item) => sum + item.totalPrice, 0);
 
+    rowHeights.set(totalRow, 24);
     merges.push(`B${totalRow}:H${totalRow}`);
+    merges.push(`J${totalRow}:K${totalRow}`);
     styleRange(totalRow, 2, 11, 6);
     addCell(totalRow, 2, { value: getTotalLabel(application.name), style: 6 });
     addCell(totalRow, 9, {
@@ -206,8 +254,9 @@ const buildSheetModel = ({ items, totals = {} }) => {
     currentRow += 1;
 
     if (appIndex < applications.length - 1) {
+      rowHeights.set(currentRow, 10);
       merges.push(`B${currentRow}:K${currentRow}`);
-      styleRange(currentRow, 2, 11, 11);
+      styleRange(currentRow, 2, 11, 22);
       currentRow += 1;
     }
   });
@@ -226,7 +275,9 @@ const buildSheetModel = ({ items, totals = {} }) => {
     0,
   );
 
+  rowHeights.set(grandRow, 26);
   merges.push(`B${grandRow}:H${grandRow}`);
+  merges.push(`J${grandRow}:K${grandRow}`);
   styleRange(grandRow, 2, 11, 8);
   addCell(grandRow, 2, { value: "Total Project", style: 8 });
   addCell(grandRow, 9, { value: grandTotal, style: 9, formula: grandFormula });
@@ -247,76 +298,128 @@ const buildSheetModel = ({ items, totals = {} }) => {
   let netRow = grandRow;
   if (hasAdjustments) {
     adjustments.forEach(([label, value]) => {
+      const isDiscount = label === "Discount";
+      const labelStyle = isDiscount ? 26 : 28;
+      const valueStyle = isDiscount ? 27 : 29;
+      rowHeights.set(currentRow, 24);
       merges.push(`B${currentRow}:H${currentRow}`);
-      styleRange(currentRow, 2, 11, 6);
-      addCell(currentRow, 2, { value: label, style: 6 });
-      addCell(currentRow, 9, { value, style: 7 });
+      merges.push(`J${currentRow}:K${currentRow}`);
+      styleRange(currentRow, 2, 11, labelStyle);
+      addCell(currentRow, 2, { value: label, style: labelStyle });
+      addCell(currentRow, 9, { value, style: valueStyle, number: true });
       currentRow += 1;
     });
 
     netRow = currentRow;
+    rowHeights.set(netRow, 26);
     merges.push(`B${netRow}:H${netRow}`);
+    merges.push(`J${netRow}:K${netRow}`);
     styleRange(netRow, 2, 11, 8);
     addCell(netRow, 2, { value: "Net Project Value", style: 8 });
     addCell(netRow, 9, { value: netTotal, style: 9 });
     currentRow += 1;
   }
 
-  currentRow += 2;
+  currentRow += 1;
 
-  const paymentStart = currentRow;
   const paymentBaseRef = cellRef(9, netRow);
-  merges.push(`D${currentRow}:F${currentRow}`);
-  styleRange(currentRow, 4, 6, 10);
-  addCell(currentRow, 4, { value: "Payment Cycle", style: 10 });
+
+  // PAYMENT CYCLE (B:E)
+  rowHeights.set(currentRow, 25);
+  merges.push(`B${currentRow}:E${currentRow}`);
+  styleRange(currentRow, 2, 5, 10);
+  addCell(currentRow, 2, { value: "PAYMENT CYCLE", style: 10 });
   currentRow += 1;
 
+  rowHeights.set(currentRow, 22);
+  merges.push(`C${currentRow}:D${currentRow}`);
+  styleRange(currentRow, 2, 5, 23);
+  addCell(currentRow, 2, { value: "Share", style: 23 });
+  addCell(currentRow, 3, { value: "Milestone", style: 34 });
+  addCell(currentRow, 5, { value: "Amount", style: 35 });
+  currentRow += 1;
+
+  const cycleDataStart = currentRow;
   [
-    ["Booking", `${paymentBaseRef}*30%`, netTotal * 0.3],
-    ["Before Hardware", `${paymentBaseRef}*60%`, netTotal * 0.6],
-    ["After Installation", `${paymentBaseRef}*10%`, netTotal * 0.1],
-    ["Total", `SUM(F${paymentStart + 1}:F${paymentStart + 3})`, netTotal],
-  ].forEach(([label, formula, value]) => {
-    addCell(currentRow, 4, { style: 11 });
-    addCell(currentRow, 5, { value: label, style: label === "Total" ? 12 : 11 });
-    addCell(currentRow, 6, { value, style: 13, formula });
+    [0.3, "Booking", `${paymentBaseRef}*B${cycleDataStart}`, netTotal * 0.3],
+    [0.6, "Before Hardware", `${paymentBaseRef}*B${cycleDataStart + 1}`, netTotal * 0.6],
+    [0.1, "After Installation", `${paymentBaseRef}*B${cycleDataStart + 2}`, netTotal * 0.1],
+    [1, "Total", `SUM(E${cycleDataStart}:E${cycleDataStart + 2})`, netTotal],
+  ].forEach(([share, label, formula, value]) => {
+    const isTotal = label === "Total";
+    rowHeights.set(currentRow, isTotal ? 24 : 22);
+    merges.push(`C${currentRow}:D${currentRow}`);
+    styleRange(currentRow, 3, 4, isTotal ? 12 : 11);
+    addCell(currentRow, 2, { value: share, style: isTotal ? 21 : 20, number: true });
+    addCell(currentRow, 3, { value: label, style: isTotal ? 12 : 11 });
+    addCell(currentRow, 5, {
+      value,
+      style: isTotal ? 19 : 13,
+      formula,
+    });
     currentRow += 1;
   });
 
-  currentRow += 2;
-  const paymentMadeHeader = currentRow;
-  merges.push(`D${currentRow}:F${currentRow}`);
-  styleRange(currentRow, 4, 6, 10);
-  addCell(currentRow, 4, { value: "Payment Made", style: 10 });
   currentRow += 1;
 
-  for (let i = 0; i < 8; i += 1) {
-    styleRange(currentRow, 4, 6, 11);
-    currentRow += 1;
-  }
+  // PAYMENT SUMMARY (B:E)
+  rowHeights.set(currentRow, 25);
+  merges.push(`B${currentRow}:E${currentRow}`);
+  styleRange(currentRow, 2, 5, 10);
+  addCell(currentRow, 2, { value: "PAYMENT SUMMARY", style: 10 });
+  currentRow += 1;
 
-  addCell(currentRow, 4, { style: 11 });
-  addCell(currentRow, 5, { value: "Total", style: 12 });
-  addCell(currentRow, 6, {
-    value: 0,
-    style: 13,
-    formula: `SUM(F${paymentMadeHeader + 1}:F${currentRow - 1})`,
+  const bookingRef = `E${cycleDataStart}`;
+  [
+    ["Net Project Value", paymentBaseRef, netTotal, 11, 13],
+    ["Advance on Booking (30%)", bookingRef, netTotal * 0.3, 31, 32],
+    [
+      "Balance on Execution (70%)",
+      `${paymentBaseRef}-${bookingRef}`,
+      netTotal * 0.7,
+      26,
+      27,
+    ],
+  ].forEach(([label, formula, value, labelStyle, valueStyle]) => {
+    rowHeights.set(currentRow, 23);
+    merges.push(`B${currentRow}:D${currentRow}`);
+    styleRange(currentRow, 2, 4, labelStyle);
+    addCell(currentRow, 2, { value: label, style: labelStyle });
+    addCell(currentRow, 5, { value, style: valueStyle, formula });
+    currentRow += 1;
   });
 
-  merges.push(`A1:A${Math.max(grandRow, 18)}`);
+  const lastContentRow = currentRow - 1;
+  const titleEndRow = Math.max(lastContentRow, 15);
+  for (let r = 2; r <= titleEndRow; r += 1) {
+    addCell(r, 1, { style: 1 });
+  }
+  merges.push(`A1:A${titleEndRow}`);
 
   return {
     rows,
+    rowHeights,
     merges,
-    maxRow: currentRow,
+    maxRow: Math.max(lastContentRow, titleEndRow),
     maxCol: 11,
   };
 };
 
-export const buildRowsXml = (rows) =>
+export const buildRowsXml = (rows, rowHeights = null) =>
   [...rows.entries()]
     .sort(([a], [b]) => a - b)
-    .map(([row, cells]) => `<row r="${row}">${cells.join("")}</row>`)
+    .map(([row, cells]) => {
+      const ht = rowHeights?.get(row);
+      const htAttr = ht ? ` ht="${ht}" customHeight="1"` : "";
+      const cellXml =
+        cells instanceof Map
+          ? [...cells.entries()]
+              .sort(([a], [b]) => a - b)
+              .map(([, xmlStr]) => xmlStr)
+              .join("")
+          : cells.join("");
+      return `<row r="${row}"${htAttr}>${cellXml}</row>`;
+    })
     .join("");
 
 const buildWorksheetXml = (model) => {
@@ -334,65 +437,118 @@ const buildWorksheetXml = (model) => {
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>
   <dimension ref="A1:${cellRef(model.maxCol, model.maxRow)}"/>
-  <sheetViews><sheetView workbookViewId="0"/></sheetViews>
+  <sheetViews><sheetView workbookViewId="0" showGridLines="1"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>
   <sheetFormatPr defaultRowHeight="15"/>
   <cols>${cols}</cols>
-  <sheetData>${buildRowsXml(model.rows)}</sheetData>
+  <sheetData>${buildRowsXml(model.rows, model.rowHeights)}</sheetData>
   ${merges}
   <pageMargins left="0.25" right="0.25" top="0.5" bottom="0.5" header="0.3" footer="0.3"/>
-  <pageSetup orientation="portrait" fitToWidth="1" fitToHeight="0"/>
+  <pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/>
 </worksheet>`;
 };
 
 const STYLES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0"/></numFmts>
-  <fonts count="5">
+  <numFmts count="3">
+    <numFmt numFmtId="164" formatCode="&quot;₹ &quot;#,##0"/>
+    <numFmt numFmtId="165" formatCode="0%"/>
+    <numFmt numFmtId="166" formatCode="#,##0"/>
+  </numFmts>
+  <fonts count="10">
     <font><sz val="11"/><name val="Calibri"/></font>
-    <font><b/><sz val="11"/><name val="Roboto"/></font>
-    <font><sz val="11"/><name val="Roboto"/></font>
+    <font><b/><sz val="10"/><color rgb="FF0F172A"/><name val="Roboto"/></font>
+    <font><sz val="10"/><color rgb="FF1E293B"/><name val="Roboto"/></font>
     <font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Roboto"/></font>
-    <font><b/><sz val="12"/><name val="Roboto"/></font>
+    <font><b/><sz val="12"/><color rgb="FF${NAVY_ACCENT}"/><name val="Roboto"/></font>
+    <font><b/><sz val="10"/><color rgb="FF${AMBER_TEXT}"/><name val="Roboto"/></font>
+    <font><b/><sz val="11"/><color rgb="FF${GOLD_TEXT}"/><name val="Roboto"/></font>
+    <font><b/><sz val="10"/><color rgb="FF${RED_DARK}"/><name val="Roboto"/></font>
+    <font><b/><sz val="10"/><color rgb="FF${TEAL_DARK}"/><name val="Roboto"/></font>
+    <font><b/><sz val="10"/><color rgb="FF${GREEN_DARK}"/><name val="Roboto"/></font>
   </fonts>
-  <fills count="4">
+  <fills count="12">
     <fill><patternFill patternType="none"/></fill>
     <fill><patternFill patternType="gray125"/></fill>
     <fill><patternFill patternType="solid"><fgColor rgb="FF${BLUE}"/><bgColor indexed="64"/></patternFill></fill>
     <fill><patternFill patternType="solid"><fgColor rgb="FFFFFFFF"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FF${AMBER_BG}"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FF${SLATE_BG}"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FF${RED_BG}"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FF${RED_DARK}"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FF${TEAL_DARK}"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FF${TEAL_BG}"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FF${SLATE_SUB}"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FF${GREEN_BG}"/><bgColor indexed="64"/></patternFill></fill>
   </fills>
-  <borders count="3">
+  <borders count="5">
     <border><left/><right/><top/><bottom/><diagonal/></border>
     <border>
-      <left style="thin"><color indexed="64"/></left>
-      <right style="thin"><color indexed="64"/></right>
-      <top style="thin"><color indexed="64"/></top>
-      <bottom style="thin"><color indexed="64"/></bottom>
+      <left style="thin"><color rgb="FF${BORDER_COLOR}"/></left>
+      <right style="thin"><color rgb="FF${BORDER_COLOR}"/></right>
+      <top style="thin"><color rgb="FF${BORDER_COLOR}"/></top>
+      <bottom style="thin"><color rgb="FF${BORDER_COLOR}"/></bottom>
       <diagonal/>
     </border>
     <border>
-      <left style="medium"><color indexed="64"/></left>
-      <right style="medium"><color indexed="64"/></right>
-      <top style="medium"><color indexed="64"/></top>
-      <bottom style="thin"><color indexed="64"/></bottom>
+      <left style="medium"><color rgb="FF${NAVY_ACCENT}"/></left>
+      <right style="medium"><color rgb="FF${NAVY_ACCENT}"/></right>
+      <top style="medium"><color rgb="FF${NAVY_ACCENT}"/></top>
+      <bottom style="medium"><color rgb="FF${NAVY_ACCENT}"/></bottom>
+      <diagonal/>
+    </border>
+    <border>
+      <left style="thin"><color rgb="FF${BORDER_COLOR}"/></left>
+      <right style="thin"><color rgb="FF${BORDER_COLOR}"/></right>
+      <top style="thin"><color rgb="FF${BORDER_COLOR}"/></top>
+      <bottom style="medium"><color rgb="FF${GOLD_BORDER}"/></bottom>
+      <diagonal/>
+    </border>
+    <border>
+      <left style="thin"><color rgb="FF${BORDER_COLOR}"/></left>
+      <right style="thin"><color rgb="FF${BORDER_COLOR}"/></right>
+      <top style="medium"><color rgb="FF${GOLD_BORDER}"/></top>
+      <bottom style="medium"><color rgb="FF${BLUE}"/></bottom>
       <diagonal/>
     </border>
   </borders>
   <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-  <cellXfs count="14">
+  <cellXfs count="36">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
-    <xf numFmtId="0" fontId="4" fillId="3" borderId="2" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" textRotation="90" wrapText="1"/></xf>
-    <xf numFmtId="0" fontId="3" fillId="2" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+    <xf numFmtId="0" fontId="4" fillId="5" borderId="2" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" textRotation="90" wrapText="1"/></xf>
+    <xf numFmtId="0" fontId="3" fillId="2" borderId="3" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
     <xf numFmtId="0" fontId="1" fillId="3" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
-    <xf numFmtId="0" fontId="2" fillId="3" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>
-    <xf numFmtId="164" fontId="2" fillId="3" borderId="1" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
-    <xf numFmtId="0" fontId="3" fillId="2" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center"/></xf>
-    <xf numFmtId="164" fontId="3" fillId="2" borderId="1" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
-    <xf numFmtId="0" fontId="3" fillId="2" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center"/></xf>
-    <xf numFmtId="164" fontId="3" fillId="2" borderId="1" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
-    <xf numFmtId="0" fontId="1" fillId="3" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
-    <xf numFmtId="0" fontId="2" fillId="3" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center"/></xf>
-    <xf numFmtId="0" fontId="1" fillId="3" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center"/></xf>
-    <xf numFmtId="164" fontId="1" fillId="3" borderId="1" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="2" fillId="3" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1" indent="1"/></xf>
+    <xf numFmtId="166" fontId="2" fillId="3" borderId="1" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="5" fillId="4" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" indent="1"/></xf>
+    <xf numFmtId="164" fontId="5" fillId="4" borderId="1" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" indent="1"/></xf>
+    <xf numFmtId="0" fontId="6" fillId="2" borderId="4" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" indent="1"/></xf>
+    <xf numFmtId="164" fontId="6" fillId="2" borderId="4" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" indent="1"/></xf>
+    <xf numFmtId="0" fontId="3" fillId="8" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="2" fillId="3" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" indent="1"/></xf>
+    <xf numFmtId="0" fontId="5" fillId="4" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" indent="1"/></xf>
+    <xf numFmtId="164" fontId="1" fillId="3" borderId="1" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" indent="1"/></xf>
+    <xf numFmtId="164" fontId="2" fillId="3" borderId="1" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" indent="1"/></xf>
+    <xf numFmtId="0" fontId="1" fillId="5" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+    <xf numFmtId="0" fontId="2" fillId="5" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1" indent="1"/></xf>
+    <xf numFmtId="166" fontId="2" fillId="5" borderId="1" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="164" fontId="2" fillId="5" borderId="1" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" indent="1"/></xf>
+    <xf numFmtId="164" fontId="5" fillId="4" borderId="1" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" indent="1"/></xf>
+    <xf numFmtId="165" fontId="1" fillId="3" borderId="1" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="165" fontId="5" fillId="4" borderId="1" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="2" fillId="5" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="8" fillId="9" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="3" fillId="7" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="7" fillId="6" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="7" fillId="6" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" indent="1"/></xf>
+    <xf numFmtId="164" fontId="7" fillId="6" borderId="1" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" indent="1"/></xf>
+    <xf numFmtId="0" fontId="1" fillId="10" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" indent="1"/></xf>
+    <xf numFmtId="164" fontId="1" fillId="10" borderId="1" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" indent="1"/></xf>
+    <xf numFmtId="166" fontId="1" fillId="3" borderId="1" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="9" fillId="11" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" indent="1"/></xf>
+    <xf numFmtId="164" fontId="9" fillId="11" borderId="1" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" indent="1"/></xf>
+    <xf numFmtId="166" fontId="1" fillId="5" borderId="1" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="8" fillId="9" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" indent="1"/></xf>
+    <xf numFmtId="0" fontId="8" fillId="9" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" indent="1"/></xf>
   </cellXfs>
   <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
   <dxfs count="0"/>
