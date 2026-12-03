@@ -141,7 +141,7 @@ const ProjectListPage = () => {
     setSelectedBuyer(buyerName);
     try {
       localStorage.setItem("SelectedProjectBuyer", buyerName);
-    } catch {}
+    } catch { }
     setPage(1);
   };
 
@@ -150,7 +150,7 @@ const ProjectListPage = () => {
     try {
       localStorage.removeItem("SelectedProjectBuyer");
       localStorage.removeItem("SeletedBuyer");
-    } catch {}
+    } catch { }
     setPage(1);
   };
 
@@ -246,8 +246,8 @@ const ProjectListPage = () => {
       field === "start"
         ? project.project_start_date || ""
         : project.quotation_finish_work_date ||
-            project.project_finish_work_date ||
-            ""
+        project.project_finish_work_date ||
+        ""
     );
     setDateDialogOpen(true);
   };
@@ -415,6 +415,7 @@ const ProjectListPage = () => {
           <p className="truncate text-sm font-semibold">
             {p.buyer_name || "—"}
           </p>
+       
           {p.buyer_mobile && (
             <p className="truncate text-xs text-muted-foreground">
               {p.buyer_mobile}
@@ -430,6 +431,11 @@ const ProjectListPage = () => {
           <p className="font-medium">
             {formatDate(p.project_date || p.quotation_date)}
           </p>
+          {p.quotation_ref && (
+            <p className="text-[11px] text-muted-foreground font-medium">
+              {p.quotation_ref}
+            </p>
+          )}
         </div>
         <div>
           <p className="text-muted-foreground">Price Validity</p>
@@ -472,17 +478,17 @@ const ProjectListPage = () => {
       {(p.project_service_name ||
         p.quotation_service_name ||
         p.service_name) && (
-        <div className="space-y-1 text-xs">
-          <p className="line-clamp-2 break-words [overflow-wrap:anywhere]">
-            <span className="font-medium text-muted-foreground">
-              Services:{" "}
-            </span>
-            {p.project_service_name ||
-              p.quotation_service_name ||
-              p.service_name}
-          </p>
-        </div>
-      )}
+          <div className="space-y-1 text-xs">
+            <p className="line-clamp-2 break-words [overflow-wrap:anywhere]">
+              <span className="font-medium text-muted-foreground">
+                Services:{" "}
+              </span>
+              {p.project_service_name ||
+                p.quotation_service_name ||
+                p.service_name}
+            </p>
+          </div>
+        )}
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
         <span className="text-[11px] text-muted-foreground">
@@ -507,10 +513,16 @@ const ProjectListPage = () => {
       size: 104,
       cell: ({ row }) => {
         const d = row.original.project_date || row.original.quotation_date;
+        const ref = row.original.quotation_ref;
         return (
-          <span className="whitespace-nowrap">
-            {d ? moment(d).format("DD-MM-YYYY") : "-"}
-          </span>
+          <div className="flex flex-col whitespace-nowrap">
+            <span>{d ? moment(d).format("DD-MM-YYYY") : "-"}</span>
+            {ref && (
+              <span className="text-[11px] text-muted-foreground font-medium">
+                {ref}
+              </span>
+            )}
+          </div>
         );
       },
     },
@@ -589,8 +601,8 @@ const ProjectListPage = () => {
       cell: ({ row }) =>
         truncateCell(
           row.original.project_service_name ||
-            row.original.quotation_service_name ||
-            row.original.service_name,
+          row.original.quotation_service_name ||
+          row.original.service_name,
           true
         ),
     },
@@ -609,35 +621,35 @@ const ProjectListPage = () => {
     },
     ...(isOngoingTab || isCompletedTab
       ? [
-          {
-            header: "Project Start Date",
-            accessorKey: "project_start_date",
-            size: 110,
-            cell: ({ row }) => {
-              const val = row.original.project_start_date;
-              return val
-                ? moment(val).format("DD-MM-YYYY")
-                : <span className="text-slate-400">-</span>;
-            },
+        {
+          header: "Project Start Date",
+          accessorKey: "project_start_date",
+          size: 110,
+          cell: ({ row }) => {
+            const val = row.original.project_start_date;
+            return val
+              ? moment(val).format("DD-MM-YYYY")
+              : <span className="text-slate-400">-</span>;
           },
-        ]
+        },
+      ]
       : []),
     ...(isCompletedTab
       ? [
-          {
-            header: "Finish Date",
-            accessorKey: "project_finish_work_date",
-            size: 110,
-            cell: ({ row }) => {
-              const val =
-                row.original.project_finish_work_date ||
-                row.original.quotation_finish_work_date;
-              return val
-                ? moment(val).format("DD-MM-YYYY")
-                : <span className="text-slate-400">-</span>;
-            },
+        {
+          header: "Finish Date",
+          accessorKey: "project_finish_work_date",
+          size: 110,
+          cell: ({ row }) => {
+            const val =
+              row.original.project_finish_work_date ||
+              row.original.quotation_finish_work_date;
+            return val
+              ? moment(val).format("DD-MM-YYYY")
+              : <span className="text-slate-400">-</span>;
           },
-        ]
+        },
+      ]
       : []),
     {
       header: "Status",
