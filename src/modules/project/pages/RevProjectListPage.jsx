@@ -150,12 +150,6 @@ const RevProjectListPage = () => {
   const handleConfirmApprove = async () => {
     if (!pendingApproveId) return;
     try {
-      const res = await approveMutation.mutateAsync(pendingApproveId);
-      if (res?.code && res.code !== 200 && res.code !== 201) {
-        toast.error(res?.message || "Failed to approve revised project");
-        return;
-      }
-
       const targetItem = items.find(
         (r) => Number(r.id) === Number(pendingApproveId)
       );
@@ -166,6 +160,15 @@ const RevProjectListPage = () => {
 
       const nextLatestStatus =
         currentStatus === "Ongoing" ? "Complete" : "Ongoing";
+
+      let res = null;
+      if (nextLatestStatus !== "Complete") {
+        res = await approveMutation.mutateAsync(pendingApproveId);
+        if (res?.code && res.code !== 200 && res.code !== 201) {
+          toast.error(res?.message || "Failed to approve revised project");
+          return;
+        }
+      }
 
       const oldRevisionsToCancel = items.filter(
         (r) =>
