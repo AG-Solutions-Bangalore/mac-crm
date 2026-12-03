@@ -175,6 +175,9 @@ const RevProjectListPage = () => {
 
       await Promise.all([
         projectApi.updateRevProjectStatus(pendingApproveId, nextLatestStatus),
+        ...(parentId
+          ? [projectApi.updateProjectStatus(parentId, nextLatestStatus)]
+          : []),
         ...oldRevisionsToCancel.map((oldRev) =>
           projectApi.updateRevProjectStatus(oldRev.id, "Cancel")
         ),
