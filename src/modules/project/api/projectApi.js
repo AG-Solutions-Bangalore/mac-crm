@@ -36,47 +36,30 @@ const parseProjectDay = (value) => {
 export const matchesProjectTabFilter = (
   item,
   tab = "All",
-  completedSubFilter = "all",
-  referenceDate = moment()
+  completedSubFilter = "all"
 ) => {
   const normalizedTab = normalizeProjectStatus(tab);
   if (!normalizedTab || normalizedTab === "all") return true;
 
   const status = normalizeProjectStatus(getProjectStatus(item));
-  const today = moment(referenceDate).startOf("day");
 
   if (normalizedTab === "pending") {
-    if (status !== "pending" && !isOngoingProjectStatus(status)) return false;
-    const startDate = parseProjectDay(item?.project_start_date);
-    return !startDate || startDate.isSameOrAfter(today, "day");
+    return status === "pending";
   }
 
   if (normalizedTab === "ongoing") {
-    if (status !== "pending" && !isOngoingProjectStatus(status)) return false;
-    const startDate = parseProjectDay(item?.project_start_date);
-    return !startDate || startDate.isSameOrBefore(today, "day");
+    return isOngoingProjectStatus(status);
   }
 
   if (normalizedTab === "completed" || normalizedTab === "complete") {
-    const finishDate =
-      item?.quotation_finish_work_date ?? item?.project_finish_work_date;
-    if (isNullOrEmptyDate(finishDate)) return false;
-
-    const isAllowedStatus =
-      status === "pending" ||
-      isOngoingProjectStatus(status) ||
-      isCompleteProjectStatus(status) ||
-      isCancelProjectStatus(status);
-    if (!isAllowedStatus) return false;
-
     const sub = normalizeProjectStatus(completedSubFilter);
     if (sub === "cancel") {
       return isCancelProjectStatus(status);
     }
     if (sub === "complete") {
-      return !isCancelProjectStatus(status);
+      return isCompleteProjectStatus(status);
     }
-    return true;
+    return isCompleteProjectStatus(status);
   }
 
   return true;

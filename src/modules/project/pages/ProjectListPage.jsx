@@ -411,7 +411,7 @@ const ProjectListPage = () => {
           <p className="truncate text-sm font-semibold">
             {p.buyer_name || "—"}
           </p>
-       
+
           {p.buyer_mobile && (
             <p className="truncate text-xs text-muted-foreground">
               {p.buyer_mobile}
@@ -447,18 +447,10 @@ const ProjectListPage = () => {
               : "—"}
           </p>
         </div>
-        {isOngoingTab && (
-          <div>
-            <p className="text-muted-foreground">Project Start Date</p>
-            <p className="font-medium">{formatDate(p.project_start_date)}</p>
-          </div>
-        )}
-        {isCompletedTab && (
-          <div>
-            <p className="text-muted-foreground">Project Start Date</p>
-            <p className="font-medium">{formatDate(p.project_start_date)}</p>
-          </div>
-        )}
+        <div>
+          <p className="text-muted-foreground">Start Date</p>
+          <p className="font-medium">{formatDate(p.project_start_date)}</p>
+        </div>
         {isCompletedTab && (
           <div>
             <p className="text-muted-foreground">Finish Date</p>
@@ -520,6 +512,17 @@ const ProjectListPage = () => {
             )}
           </div>
         );
+      },
+    },
+    {
+      header: "Start Date",
+      accessorKey: "project_start_date",
+      size: 110,
+      cell: ({ row }) => {
+        const val = row.original.project_start_date;
+        return val
+          ? moment(val).format("DD-MM-YYYY")
+          : <span className="text-slate-400">-</span>;
       },
     },
     {
@@ -615,21 +618,6 @@ const ProjectListPage = () => {
         );
       },
     },
-    ...(isOngoingTab || isCompletedTab
-      ? [
-        {
-          header: "Project Start Date",
-          accessorKey: "project_start_date",
-          size: 110,
-          cell: ({ row }) => {
-            const val = row.original.project_start_date;
-            return val
-              ? moment(val).format("DD-MM-YYYY")
-              : <span className="text-slate-400">-</span>;
-          },
-        },
-      ]
-      : []),
     ...(isCompletedTab
       ? [
         {
