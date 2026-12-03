@@ -55,6 +55,7 @@ const STATUS_TABS = [
   { value: "Pending", label: "Pending", dotClass: "bg-amber-500" },
   { value: "Ongoing", label: "Ongoing", dotClass: "bg-sky-500" },
   { value: "Completed", label: "Completed", dotClass: "bg-emerald-500" },
+  { value: "Cancel", label: "Cancel", dotClass: "bg-red-500" },
 ];
 
 const normalizeProjectList = (payload) => {

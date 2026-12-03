@@ -42,24 +42,31 @@ export const matchesProjectTabFilter = (
   if (!normalizedTab || normalizedTab === "all") return true;
 
   const status = normalizeProjectStatus(getProjectStatus(item));
+  const isPendingOrOngoing =
+    status === "pending" || isOngoingProjectStatus(status);
+  const startDate = parseProjectDay(item?.project_start_date);
+  const today = moment().startOf("day");
 
   if (normalizedTab === "pending") {
-    return status === "pending";
+    return (
+      isPendingOrOngoing &&
+      (startDate === null || startDate.isAfter(today, "day"))
+    );
   }
 
   if (normalizedTab === "ongoing") {
-    return isOngoingProjectStatus(status);
+    return (
+      isPendingOrOngoing &&
+      Boolean(startDate && startDate.isBefore(today, "day"))
+    );
   }
 
   if (normalizedTab === "completed" || normalizedTab === "complete") {
-    const sub = normalizeProjectStatus(completedSubFilter);
-    if (sub === "cancel") {
-      return isCancelProjectStatus(status);
-    }
-    if (sub === "complete") {
-      return isCompleteProjectStatus(status);
-    }
     return isCompleteProjectStatus(status);
+  }
+
+  if (normalizedTab === "cancel" || normalizedTab === "cancelled") {
+    return isCancelProjectStatus(status);
   }
 
   return true;
