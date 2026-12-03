@@ -417,8 +417,18 @@ const RevProjectListPage = () => {
                   className="h-8 w-8 text-green-600 hover:text-green-700 hover:bg-green-50"
                   onClick={() => handleApprove(item.id)}
                   disabled={approveMutation.isPending}
-                  title="Approve"
-                  aria-label="Approve"
+                  title={
+                    (item.quotation_status === "Pending" && isParentOngoing) ||
+                    item.quotation_status === "Ongoing"
+                      ? "Complete"
+                      : "Ongoing"
+                  }
+                  aria-label={
+                    (item.quotation_status === "Pending" && isParentOngoing) ||
+                    item.quotation_status === "Ongoing"
+                      ? "Complete"
+                      : "Ongoing"
+                  }
                 >
                   <Award className="h-4 w-4 shrink-0" />
                 </Button>
@@ -527,9 +537,22 @@ const RevProjectListPage = () => {
         isOpen={confirmOpen}
         onClose={() => setConfirmOpen(false)}
         onConfirm={handleConfirmApprove}
-        title="Approve Revised Project"
-        description="Are you sure you want to approve this revised project?"
-        confirmText="Approve"
+        {...(() => {
+          const pendingApproveItem = items.find(
+            (r) => Number(r.id) === Number(pendingApproveId)
+          );
+          const isConfirmComplete =
+            (pendingApproveItem?.quotation_status === "Pending" &&
+              isParentOngoing) ||
+            pendingApproveItem?.quotation_status === "Ongoing";
+          return {
+            title: isConfirmComplete ? "Mark as Complete" : "Mark as Ongoing",
+            description: isConfirmComplete
+              ? "Are you sure you want to mark this revised project as Complete?"
+              : "Are you sure you want to mark this revised project as Ongoing?",
+            confirmText: isConfirmComplete ? "Complete" : "Ongoing",
+          };
+        })()}
       />
 
       <RevisionHistoryDialog {...dialogProps} />
