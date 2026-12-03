@@ -318,15 +318,30 @@ const RevProjectListPage = () => {
             );
           }
 
+          const isTopLatest =
+            latestRevId !== null && Number(row.original.id) === latestRevId;
+          const activeStatus = isParentOngoing ? "Ongoing" : "Pending";
+
           return (
             <ToggleStatus
               initialStatus={status}
               apiUrl={`/rev-projects/${row.original.id}/status`}
               payloadKey="quotation_status"
-              activeValue={isParentOngoing ? "Ongoing" : "Pending"}
+              activeValue={activeStatus}
               inactiveValue="Cancel"
               method="PATCH"
-              onSuccess={refetch}
+              onSuccess={async (nextStatus) => {
+                if (isTopLatest && parentId) {
+                  const targetParentStatus =
+                    nextStatus ||
+                    (status === "Cancel" ? activeStatus : "Cancel");
+                  await projectApi.updateProjectStatus(
+                    parentId,
+                    targetParentStatus
+                  );
+                }
+                await Promise.all([refetch(), refetchParent(), refetchLatest()]);
+              }}
             />
           );
         },
@@ -416,7 +431,10 @@ const RevProjectListPage = () => {
                 <History className="h-4 w-4 shrink-0" />
               </Button>
 
-              {canModifyRevision && item.quotation_status !== "Approved" && (
+              {canModifyRevision &&
+                item.quotation_status !== "Approved" &&
+                item.quotation_status !== "Cancel" &&
+                item.quotation_status !== "Cancelled" && (
                 <Button
                   size="icon"
                   variant="outline"
