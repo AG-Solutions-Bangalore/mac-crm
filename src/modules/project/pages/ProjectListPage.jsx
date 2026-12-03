@@ -154,28 +154,6 @@ const ProjectListPage = () => {
     setPage(1);
   };
 
-  const { data: buyersData, isLoading: buyersLoading } = useActiveBuyersQuery();
-  const buyers = Array.isArray(buyersData?.data)
-    ? buyersData.data
-    : Array.isArray(buyersData)
-      ? buyersData
-      : [];
-
-  const uniqueBuyers = useMemo(() => {
-    const seen = new Set();
-    const list = [];
-    buyers.forEach((b) => {
-      if (!b || !b.buyer_name) return;
-      const trimmed = b.buyer_name.trim();
-      if (!trimmed || seen.has(trimmed)) return;
-      seen.add(trimmed);
-      list.push(b);
-    });
-    if (selectedBuyer && !seen.has(selectedBuyer.trim())) {
-      list.unshift({ id: "saved_buyer", buyer_name: selectedBuyer });
-    }
-    return list;
-  }, [buyers, selectedBuyer]);
   const [dateDialogOpen, setDateDialogOpen] = useState(false);
   const [selectedProject, setSelectedProject] = useState(null);
   const [dateField, setDateField] = useState("start");
@@ -196,6 +174,24 @@ const ProjectListPage = () => {
     () => normalizeProjectList(responseData),
     [responseData]
   );
+
+  const uniqueBuyers = useMemo(() => {
+    const seen = new Set();
+    const list = [];
+    rawProjectList.forEach((item) => {
+      const trimmed = String(item?.buyer_name || "").trim();
+      if (!trimmed || seen.has(trimmed)) return;
+      seen.add(trimmed);
+      list.push({
+        id: item.quotation_buyer_id || item.buyer_id || trimmed,
+        buyer_name: trimmed,
+      });
+    });
+    if (selectedBuyer && !seen.has(selectedBuyer.trim())) {
+      list.unshift({ id: "saved_buyer", buyer_name: selectedBuyer });
+    }
+    return list.sort((a, b) => a.buyer_name.localeCompare(b.buyer_name));
+  }, [rawProjectList, selectedBuyer]);
 
   const filteredProjectList = useMemo(() => {
     const normalizedYear = String(yearFilter || "").trim();
@@ -715,7 +711,7 @@ const ProjectListPage = () => {
             >
               <SelectTrigger className="h-9 w-full sm:w-[180px] pr-8 text-xs sm:text-sm">
                 <SelectValue
-                  placeholder={buyersLoading ? "Loading..." : "Select Buyer"}
+                  placeholder={isLoading ? "Loading..." : "Select Buyer"}
                 />
               </SelectTrigger>
               <SelectContent className="max-h-60 overflow-y-auto">
