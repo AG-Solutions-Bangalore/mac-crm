@@ -30,18 +30,8 @@ import {
   useProjectQuery,
   useRevProjectsQuery,
 } from "../hooks/useProject";
-import {
-  getProjectStatus,
-  isCompleteProjectStatus,
-  normalizeProjectStatus,
-  projectApi,
-} from "../api/projectApi";
+import { projectApi } from "../api/projectApi";
 import { useCyearQuery } from "@/modules/quotation/hooks/useQuotation";
-
-const isFinishedOrCompleteStatus = (value) => {
-  const normalized = normalizeProjectStatus(value);
-  return isCompleteProjectStatus(normalized) || normalized === "finish";
-};
 
 const formatDate = (value) => {
   if (!value) return "-";
@@ -82,11 +72,10 @@ const RevProjectListPage = () => {
   const parentFinishWorkDate =
     parentProject?.quotation_finish_work_date ??
     parentProject?.project_finish_work_date;
-  const isParentCompleteOrFinished = isFinishedOrCompleteStatus(
-    getProjectStatus(parentProject)
-  );
-  const isLocked =
-    Boolean(parentFinishWorkDate) || isParentCompleteOrFinished;
+  const parentStatus = String(parentProject?.quotation_status || "").trim();
+  const isParentComplete = parentStatus === "Complete";
+  const isParentOngoing = parentStatus === "Ongoing";
+  const isLocked = Boolean(parentFinishWorkDate) || isParentComplete;
 
   const { data: cyearData } = useCyearQuery();
   const cyearList = cyearData?.data || [];
@@ -241,33 +230,22 @@ const RevProjectListPage = () => {
         accessorKey: "quotation_status",
         header: "Status",
         cell: ({ row }) => {
-          const status = row.original.quotation_status || "Pending";
-          const normalized = normalizeProjectStatus(status);
-          const badgeClass =
-            STATUS_BADGE_STYLES[normalized] ||
-            (isCompleteProjectStatus(normalized) || normalized === "finish"
-              ? STATUS_BADGE_STYLES.complete
-              : null);
+          const rawStatus = row.original.quotation_status || "Pending";
+          const status =
+            rawStatus === "Pending" && isParentComplete
+              ? "Complete"
+              : rawStatus === "Pending" && isParentOngoing
+                ? "Ongoing"
+                : rawStatus;
 
-          if (badgeClass) {
+          if (status === "Complete" || isLocked) {
             return (
               <span
-                className={`inline-flex items-center px-2.5 py-0.5 rounded-full border text-xs font-semibold ${badgeClass}`}
-              >
-                {status}
-              </span>
-            );
-          }
-
-          if (isLocked) {
-            return (
-              <span
-                className={`text-xs font-bold ${normalized === "pending"
-                    ? "text-amber-500"
-                    : normalized === "cancel" || normalized === "cancelled"
-                      ? "text-red-500"
-                      : "text-slate-500"
-                  }`}
+                className={`inline-flex items-center px-2.5 py-0.5 rounded-full border text-xs font-semibold ${
+                  status === "Complete"
+                    ? STATUS_BADGE_STYLES.complete
+                    : "bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700"
+                }`}
               >
                 {status}
               </span>
@@ -279,7 +257,7 @@ const RevProjectListPage = () => {
               initialStatus={status}
               apiUrl={`/rev-projects/${row.original.id}/status`}
               payloadKey="quotation_status"
-              activeValue="Pending"
+              activeValue={isParentOngoing ? "Ongoing" : "Pending"}
               inactiveValue="Cancel"
               method="PATCH"
               onSuccess={refetch}
@@ -294,11 +272,9 @@ const RevProjectListPage = () => {
           const item = row.original;
           const isTopLatest =
             latestRevId !== null && Number(item.id) === latestRevId;
-          const isRowFinishedOrComplete = isFinishedOrCompleteStatus(
-            item.quotation_status
-          );
+          const isRowComplete = item.quotation_status === "Complete";
           const canModifyRevision =
-            !isLocked && isTopLatest && !isRowFinishedOrComplete;
+            !isLocked && isTopLatest && !isRowComplete;
 
           return (
             <div className="flex flex-nowrap items-center gap-1">
@@ -378,7 +354,7 @@ const RevProjectListPage = () => {
         },
       },
     ],
-    [isLocked, latestRevId, navigate, openHistory, page, pageSize, parentId, refetch]
+    [isLocked, isParentComplete, isParentOngoing, latestRevId, navigate, openHistory, page, pageSize, parentId, refetch]
   );
 
   if (isError) {
@@ -419,13 +395,13 @@ const RevProjectListPage = () => {
           <CalendarDays className="h-5 w-5 text-amber-600 dark:text-amber-500 shrink-0" />
           <div>
             <p className="font-semibold text-sm">
-              {isParentCompleteOrFinished
+              {isParentComplete
                 ? "Parent Project Completed — View Only"
                 : "Parent Project Finalized — View Only"}
             </p>
             <p className="text-xs opacity-90">
-              {isParentCompleteOrFinished
-                ? "This project is marked as Complete/Finished. Revisions cannot be added, edited, or toggled."
+              {isParentComplete
+                ? "This project is marked as Complete. Revisions cannot be added, edited, or toggled."
                 : "The parent project has a finish work date. Revisions cannot be added, edited, or toggled."}
             </p>
           </div>
