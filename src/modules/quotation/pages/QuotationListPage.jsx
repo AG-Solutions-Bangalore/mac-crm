@@ -498,6 +498,11 @@ const QuotationListPage = () => {
         <div>
           <p className="text-muted-foreground">Date</p>
           <p className="font-medium">{formatDate(getQuotationDisplayDate(q))}</p>
+          {q.quotation_ref && (
+            <p className="text-[11px] text-muted-foreground font-medium">
+              {q.quotation_ref}
+            </p>
+          )}
         </div>
         <div>
           <p className="text-muted-foreground">Validity</p>
@@ -555,11 +560,19 @@ const QuotationListPage = () => {
       header: "Date",
       accessorKey: "quotation_date",
       size: 104,
-      cell: ({ row }) => (
-        <span className="whitespace-nowrap">
-          {formatDate(getQuotationDisplayDate(row.original))}
-        </span>
-      ),
+      cell: ({ row }) => {
+        const ref = row.original.quotation_ref;
+        return (
+          <div className="flex flex-col whitespace-nowrap">
+            <span>{formatDate(getQuotationDisplayDate(row.original))}</span>
+            {ref && (
+              <span className="text-[11px] text-muted-foreground font-medium">
+                {ref}
+              </span>
+            )}
+          </div>
+        );
+      },
     },
     {
       header: "Validity Date",

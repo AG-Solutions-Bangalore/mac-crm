@@ -153,10 +153,20 @@ const RevQuotationListPage = () => {
     {
       header: "Rev Date",
       accessorKey: "quotation_date_rev",
-      cell: ({ row }) =>
-        row.original.quotation_date_rev
-          ? moment(row.original.quotation_date_rev).format("DD-MM-YYYY")
-          : "-",
+      cell: ({ row }) => {
+        const d = row.original.quotation_date_rev;
+        const refRev = row.original.quotation_ref_rev;
+        return (
+          <div className="flex flex-col whitespace-nowrap">
+            <span>{d ? moment(d).format("DD-MM-YYYY") : "-"}</span>
+            {refRev && (
+              <span className="text-[11px] text-muted-foreground font-medium">
+                {refRev}
+              </span>
+            )}
+          </div>
+        );
+      },
     },
     {
       header: "Lead",
