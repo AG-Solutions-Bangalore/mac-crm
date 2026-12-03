@@ -29,7 +29,11 @@ import CoverPage, { HERO_BG_URL } from "../components/report/CoverPage";
 import AboutWhyPage from "../components/report/AboutWhyPage";
 import DynamicProposalDocument from "../components/report/DynamicProposalDocument";
 import CompactTableView from "../components/report/CompactTableView";
-import { createStyledQuotationWorkbook, downloadBlob } from "@/app/reports/quotation-xlsx";
+import {
+  buildClientFilenamePart,
+  createStyledQuotationWorkbook,
+  downloadBlob,
+} from "@/app/reports/quotation-xlsx";
 import { calculateMilestoneAmounts } from "@/utils/milestoneUtils";
 import { deriveDiscountPct } from "@/utils/discountUtils";
 import { resolveProductImageUrl } from "@/utils/productImageUtils";
@@ -671,7 +675,11 @@ export default function QuotationReportPage() {
         netTotal,
       },
     });
-    downloadBlob(workbook, `MAKc_${docLabel}_${quotationNo}.xlsx`);
+    const safeClientName = buildClientFilenamePart([resolvedClientName]);
+    const fileName = safeClientName
+      ? `MAKc_${docLabel}_${safeClientName}_${quotationNo}.xlsx`
+      : `MAKc_${docLabel}_${quotationNo}.xlsx`;
+    downloadBlob(workbook, fileName);
   };
 
   // No-price PDF drops the total price column from the compact table.

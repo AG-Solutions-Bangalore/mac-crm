@@ -601,6 +601,27 @@ export const createStyledQuotationWorkbook = ({ items, totals = {} }) => {
   ]);
 };
 
+export const buildClientFilenamePart = (names = []) => {
+  const unique = [];
+  const seen = new Set();
+
+  for (const raw of Array.isArray(names) ? names : [names]) {
+    const clean = String(raw || "")
+      .replace(/[^a-zA-Z0-9\s_-]/g, "")
+      .trim()
+      .replace(/\s+/g, "_");
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(clean);
+  }
+
+  if (unique.length === 0) return "";
+  if (unique.length <= 3) return unique.join("_");
+  return `${unique[0]}_and_${unique.length - 1}_Others`;
+};
+
 export const downloadBlob = (blob, filename) => {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -610,5 +631,5 @@ export const downloadBlob = (blob, filename) => {
   document.body.appendChild(link);
   link.click();
   link.remove();
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 };

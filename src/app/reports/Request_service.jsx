@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
 import * as XLSX from "xlsx";
+import { buildClientFilenamePart } from "@/app/reports/quotation-xlsx";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Select,
@@ -122,7 +123,13 @@ function Request_service() {
       { wch: 15 },
     ];
 
-    XLSX.writeFile(workbook, "Service_Request_Report.xlsx");
+    const clientPart = buildClientFilenamePart(
+      filteredData.map((item) => item?.name)
+    );
+    const fileName = clientPart
+      ? `Service_Request_Report_${clientPart}.xlsx`
+      : "Service_Request_Report.xlsx";
+    XLSX.writeFile(workbook, fileName);
   };
 
   return (

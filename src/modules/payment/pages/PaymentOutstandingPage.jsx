@@ -13,7 +13,10 @@ import {
 } from "@/components/ui/select";
 import { usePersistedPage } from "@/hooks/usePersistedPage";
 import { usePersistedSearch } from "@/hooks/usePersistedSearch";
-import { downloadBlob } from "@/app/reports/quotation-xlsx";
+import {
+  buildClientFilenamePart,
+  downloadBlob,
+} from "@/app/reports/quotation-xlsx";
 import { extractPaymentList } from "../api/paymentApi";
 import { usePaymentOutstandingQuery } from "../hooks/usePayment";
 import { createStyledOutstandingWorkbook } from "../utils/outstanding-xlsx";
@@ -117,7 +120,15 @@ const PaymentOutstandingPage = () => {
   const handleExportExcel = () => {
     if (filteredRows.length === 0) return;
     const blob = createStyledOutstandingWorkbook(filteredRows);
-    downloadBlob(blob, "Payment_Outstanding.xlsx");
+    const namePart = buildClientFilenamePart(
+      buyerFilter !== "all"
+        ? [buyerFilter]
+        : filteredRows.map((item) => item?.buyer_name)
+    );
+    const fileName = namePart
+      ? `Payment_Outstanding_${namePart}.xlsx`
+      : "Payment_Outstanding.xlsx";
+    downloadBlob(blob, fileName);
   };
 
   const renderMobileCard = (row, index) => {
