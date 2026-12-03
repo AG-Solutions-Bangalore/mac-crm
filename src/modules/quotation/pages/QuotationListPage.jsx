@@ -153,9 +153,8 @@ const QuotationListPage = () => {
 
   const queryClient = useQueryClient();
   // Backend only recognizes specific status (Pending, Approved, Project, Cancel).
-  // For "Others" and "All", fetch "all" from API so client-side filter catches them.
-  const apiStatusParam =
-    statusFilter === "Others" || statusFilter === "all" ? "all" : statusFilter;
+  // "Others" bhi status param ke saath API call karta hai; client-side filter fallback rahega.
+  const apiStatusParam = statusFilter === "all" ? "all" : statusFilter;
   const apiSearch = selectedBuyer ? selectedBuyer : searchTerm;
   const { data: responseData, isLoading, isFetching, isError, refetch } = useQuotationsQuery(page, apiSearch, apiStatusParam, yearFilter);
   const updateValidateDateMutation = useUpdateQuotationValidateDateMutation();
