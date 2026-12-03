@@ -1,9 +1,16 @@
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { Download, Wallet } from "lucide-react";
 import DataTable from "@/components/common/data-table";
 import PageHeader from "@/components/common/page-header";
 import ApiErrorPage from "@/components/api-error/api-error";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { usePersistedPage } from "@/hooks/usePersistedPage";
 import { usePersistedSearch } from "@/hooks/usePersistedSearch";
 import { downloadBlob } from "@/app/reports/quotation-xlsx";
@@ -51,6 +58,8 @@ const matchesSearch = (item, term) => {
 const PaymentOutstandingPage = () => {
   const [page, setPage] = usePersistedPage();
   const [searchTerm, setSearchTerm] = usePersistedSearch();
+  const [buyerFilter, setBuyerFilter] = useState("all");
+  const [balanceFilter, setBalanceFilter] = useState("all");
 
   const {
     data: responseData,
@@ -65,9 +74,32 @@ const PaymentOutstandingPage = () => {
     [responseData]
   );
 
+  const buyerOptions = useMemo(() => {
+    const names = new Set();
+    rawRows.forEach((item) => {
+      const name = String(item?.buyer_name || "").trim();
+      if (name) names.add(name);
+    });
+    return Array.from(names).sort((a, b) => a.localeCompare(b));
+  }, [rawRows]);
+
   const filteredRows = useMemo(
-    () => rawRows.filter((item) => matchesSearch(item, searchTerm)),
-    [rawRows, searchTerm]
+    () =>
+      rawRows.filter((item) => {
+        if (!matchesSearch(item, searchTerm)) return false;
+        if (
+          buyerFilter !== "all" &&
+          String(item?.buyer_name || "").trim() !== buyerFilter
+        ) {
+          return false;
+        }
+        const balance = Number(item?.balance || 0);
+        if (balanceFilter === "cleared" && balance !== 0) return false;
+        if (balanceFilter === "pending" && balance <= 0) return false;
+        if (balanceFilter === "negative" && balance >= 0) return false;
+        return true;
+      }),
+    [rawRows, searchTerm, buyerFilter, balanceFilter]
   );
 
   const total = filteredRows.length;
@@ -283,6 +315,7 @@ const PaymentOutstandingPage = () => {
       <DataTable
         isLoading={isLoading || isFetching}
         fitWidth
+        extraButtonFullWidthOnMobile
         mobileCard={renderMobileCard}
         data={paginatedRows}
         columns={columns}
@@ -293,6 +326,47 @@ const PaymentOutstandingPage = () => {
           setSearchTerm(val);
           setPage(1);
         }}
+        extraButton={
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
+              value={buyerFilter}
+              onValueChange={(val) => {
+                setBuyerFilter(val);
+                setPage(1);
+              }}
+            >
+              <SelectTrigger className="h-9 w-full sm:w-[170px] text-xs sm:text-sm">
+                <SelectValue placeholder="All Buyers" />
+              </SelectTrigger>
+              <SelectContent className="max-h-60 overflow-y-auto">
+                <SelectItem value="all">All Buyers</SelectItem>
+                {buyerOptions.map((name) => (
+                  <SelectItem key={name} value={name}>
+                    {name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <Select
+              value={balanceFilter}
+              onValueChange={(val) => {
+                setBalanceFilter(val);
+                setPage(1);
+              }}
+            >
+              <SelectTrigger className="h-9 w-full sm:w-[170px] text-xs sm:text-sm">
+                <SelectValue placeholder="All Balances" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Balances</SelectItem>
+                <SelectItem value="cleared">Cleared Payment</SelectItem>
+                <SelectItem value="pending">Pending Balance</SelectItem>
+                <SelectItem value="negative">Negative Balance</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        }
         backendPagination={true}
         page={currentPage}
         totalPages={lastPage}

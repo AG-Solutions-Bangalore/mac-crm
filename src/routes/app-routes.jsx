@@ -536,7 +536,9 @@ function AppRoutes() {
             path="/payment-outstanding"
             element={
               <Suspense fallback={<LoadingBar />}>
-                <PaymentOutstandingPage />
+                <RoleGuard allow={[2, 3]}>
+                  <PaymentOutstandingPage />
+                </RoleGuard>
               </Suspense>
             }
           />

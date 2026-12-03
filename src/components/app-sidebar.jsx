@@ -183,6 +183,11 @@ const NAVIGATION_CONFIG = {
             title: "Service Request",
             url: "/service-request-report",
           },
+          {
+            title: "Payment Outstanding",
+            url: "/payment-outstanding",
+            allowedRoles: [2, 3],
+          },
         ],
     },
     SETTINGS: {
@@ -211,7 +216,6 @@ const USER_ROLE_PERMISSIONS = {
       "QUOTATION",
       "PROJECT",
       "PAYMENT",
-      "PAYMENT_OUTSTANDING",
       "SERVICEREQUEST",
       "NOTIFICATION",
       // "SETTINGS",
@@ -235,7 +239,6 @@ const USER_ROLE_PERMISSIONS = {
       "QUOTATION",
       "PROJECT",
       "PAYMENT",
-      "PAYMENT_OUTSTANDING",
       "SERVICEREQUEST",
       "NOTIFICATION",
     ],
@@ -258,7 +261,6 @@ const USER_ROLE_PERMISSIONS = {
       "QUOTATION",
       "PROJECT",
       "PAYMENT",
-      "PAYMENT_OUTSTANDING",
       "SERVICEREQUEST",
       "NOTIFICATION",
       "BLOG",
@@ -282,7 +284,6 @@ const USER_ROLE_PERMISSIONS = {
       "QUOTATION",
       "PROJECT",
       "PAYMENT",
-      "PAYMENT_OUTSTANDING",
       "SERVICEREQUEST",
       "NOTIFICATION",
     ],
@@ -314,7 +315,18 @@ const useNavigationData = (userType) => {
           if (key === "MASTER_SETTINGS_LIMITED") {
             return LIMITED_MASTER_SETTINGS;
           }
-          return config[key];
+          const item = config[key];
+          if (item?.items) {
+            return {
+              ...item,
+              items: item.items.filter(
+                (sub) =>
+                  !sub.allowedRoles ||
+                  sub.allowedRoles.includes(Number(userType)),
+              ),
+            };
+          }
+          return item;
         })
         .filter(Boolean);
     };
