@@ -1,6 +1,7 @@
 import React from "react";
 import { MapPin, Phone, Mail, Home, Layers ,Building2, Smartphone  } from "lucide-react";
 import ProductThumbnail from "@/components/common/product-thumbnail";
+import { deriveFeePercentage } from "@/utils/milestoneUtils";
 import logoImg from "@/assets/logo.png";
 
 // ─── Shared font — ui-sans-serif on every text in this document ─────────────
@@ -534,8 +535,16 @@ export default function DynamicProposalDocument({
               >
                 {[
                   { label: "Grand Total", value: formatMoney(grandTotal), color: t.summaryRowVal },
-                  { label: "Consultancy & Design", value: formatMoney(consultancyFee), color: t.summaryRowSubVal },
-                  { label: "Installation", value: formatMoney(installationFee), color: t.summaryRowSubVal },
+                  {
+                    label: `Consultancy & Design (${deriveFeePercentage(consultancyFee, grandTotal, 5)}%)`,
+                    value: formatMoney(consultancyFee),
+                    color: t.summaryRowSubVal,
+                  },
+                  {
+                    label: `Installation (${deriveFeePercentage(installationFee, grandTotal, 10)}%)`,
+                    value: formatMoney(installationFee),
+                    color: t.summaryRowSubVal,
+                  },
                 ].map((row, i) => (
                   <div
                     key={i}
