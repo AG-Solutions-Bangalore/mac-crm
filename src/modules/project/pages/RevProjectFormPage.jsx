@@ -60,6 +60,7 @@ import {
   createEmptyServiceBlock,
   createUid,
   ensureServicesUids,
+  filterAvailableServiceOptions,
   findFirstIncompleteServiceField,
   getFriendlySaveError,
   hasAnyServiceData,
@@ -178,6 +179,8 @@ const groupSubsToServices = (subsList) => {
       quantity: Number(item.quotation_sub_quantity ?? item.project_sub_quantity ?? item.sub_quantity ?? item.quantity) || 1,
       status: item.quotation_sub_status || item.project_sub_status || item.sub_status || "Pending",
       notes: item.quotation_sub_notes ?? item.project_sub_notes ?? item.sub_notes ?? item.notes ?? "",
+      quotation_sub_isInstalled:
+        item.quotation_sub_isInstalled ?? item.project_sub_isInstalled ?? null,
     });
   });
 
@@ -224,6 +227,7 @@ const flattenServicesToSubs = (servicesList) => {
               quotation_sub_amount: amount,
               quotation_sub_status: status,
               quotation_sub_notes: notes,
+              quotation_sub_isInstalled: product.quotation_sub_isInstalled ?? null,
             });
           }
         });
@@ -268,9 +272,11 @@ const RevProjectFormPage = () => {
     quotation_buyer_id: "",
     quotation_property_id: "",
     quotation_prepared_id: "",
+    quotation_sales_id: null,
     quotation_category_id: "",
     quotation_service_id: "",
     quotation_remarks: "",
+    quotation_credentials: null,
     quotation_status: "Pending",
     quotation_booing_confirmation: 30,
     quotation_hardware: 60,
@@ -675,6 +681,7 @@ const RevProjectFormPage = () => {
       quotation_category_id: allCategoryIds || parent.quotation_category_id || "",
       quotation_service_id: allServiceIds || parent.quotation_service_id || "",
       quotation_remarks: parent.quotation_remarks || "",
+      quotation_credentials: parent.quotation_credentials ?? null,
       quotation_status: "Pending",
       quotation_booing_confirmation:
         parent.quotation_booing_confirmation ??
@@ -693,6 +700,7 @@ const RevProjectFormPage = () => {
       quotation_discount_pct: 0,
       quotation_discount_amount: discountAmountValue,
       quotation_prepared_id: parent.quotation_prepared_id?.toString() || "",
+      quotation_sales_id: parent.quotation_sales_id ?? null,
     };
 
     const nextServices =
@@ -792,6 +800,8 @@ const RevProjectFormPage = () => {
           allServiceIds ||
           "",
         quotation_remarks: rev.quotation_remarks || "",
+        quotation_credentials:
+          rev.quotation_credentials ?? parent?.quotation_credentials ?? null,
         quotation_status: isEdit
           ? rev.quotation_status || "Pending"
           : "Pending",
@@ -815,6 +825,8 @@ const RevProjectFormPage = () => {
           rev.quotation_prepared_id?.toString() ||
           parent?.quotation_prepared_id?.toString() ||
           "",
+        quotation_sales_id:
+          rev.quotation_sales_id ?? parent?.quotation_sales_id ?? null,
       };
 
       let nextServices = null;
@@ -1776,6 +1788,8 @@ const RevProjectFormPage = () => {
       quotation_installation_amount: installationAmount,
       quotation_discount_amount: discountAmount,
       quotation_prepared_id: formData.quotation_prepared_id ? Number(formData.quotation_prepared_id) : null,
+      quotation_sales_id: formData.quotation_sales_id ?? null,
+      quotation_credentials: formData.quotation_credentials ?? null,
       subs: flattenedSubs,
     };
   };
@@ -2515,10 +2529,14 @@ const RevProjectFormPage = () => {
                                 </Label>
                                 <div className="flex-1 min-w-0 max-w-md">
                                   <SelectWithAdd
-                                    options={activeServicesForRows.map((s) => ({
-                                      value: s.id?.toString(),
-                                      label: s.service_name,
-                                    }))}
+                                    options={filterAvailableServiceOptions(
+                                      activeServicesForRows.map((s) => ({
+                                        value: s.id?.toString(),
+                                        label: s.service_name,
+                                      })),
+                                      servicesState,
+                                      serviceIndex,
+                                    )}
                                     value={srv.serviceId}
                                     onChange={(option) =>
                                       handleNestedFieldChange(

@@ -35,6 +35,12 @@ const AppProvider = ({ children }) => {
     console.error(msg);
     dispatch(logout());
     persistor.purge();
+    try {
+      localStorage.removeItem("persist:root-aia");
+      sessionStorage.removeItem("persist:root-aia");
+    } catch {
+      /* ignore */
+    }
     navigate("/maintenance");
   };
 
