@@ -21,14 +21,31 @@ export const performAppLogout = async ({ navigate } = {}) => {
   }
 
   try {
+    await persistor.flush();
     await persistor.purge();
   } catch (error) {
     console.error("Failed to clear persisted session:", error);
   }
 
-  // Remove only redux-persist data; keep autosave drafts in localStorage.
+  // Clear persisted auth/session keys from localStorage and sessionStorage;
+  // keep autosave drafts and theme preferences in localStorage.
   try {
     localStorage.removeItem("persist:root-aia");
+    localStorage.removeItem("SelectedQuotationsBuyer");
+    localStorage.removeItem("SelectedProjectBuyer");
+    localStorage.removeItem("SeletedBuyer");
+    Object.keys(localStorage).forEach((key) => {
+      if (key.startsWith("user_role_")) {
+        localStorage.removeItem(key);
+      }
+    });
+  } catch {
+    /* ignore */
+  }
+
+  try {
+    sessionStorage.removeItem("persist:root-aia");
+    sessionStorage.clear();
   } catch {
     /* ignore */
   }
