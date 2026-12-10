@@ -288,6 +288,7 @@ const RevProjectFormPage = () => {
     quotation_buyer_id: "",
     quotation_property_id: "",
     quotation_prepared_id: "",
+    quotation_sales_id: null,
     quotation_category_id: "",
     quotation_service_id: "",
     quotation_remarks: "",
@@ -715,6 +716,7 @@ const RevProjectFormPage = () => {
       quotation_discount_pct: 0,
       quotation_discount_amount: discountAmountValue,
       quotation_prepared_id: parent.quotation_prepared_id?.toString() || "",
+      quotation_sales_id: parent.quotation_sales_id ?? null,
     };
 
     const nextServices =
@@ -839,6 +841,8 @@ const RevProjectFormPage = () => {
           rev.quotation_prepared_id?.toString() ||
           parent?.quotation_prepared_id?.toString() ||
           "",
+        quotation_sales_id:
+          rev.quotation_sales_id ?? parent?.quotation_sales_id ?? null,
       };
 
       let nextServices = null;
@@ -1800,6 +1804,7 @@ const RevProjectFormPage = () => {
       quotation_installation_amount: installationAmount,
       quotation_discount_amount: discountAmount,
       quotation_prepared_id: formData.quotation_prepared_id ? Number(formData.quotation_prepared_id) : null,
+      quotation_sales_id: formData.quotation_sales_id ?? null,
       quotation_credentials: formData.quotation_credentials ?? null,
       subs: flattenedSubs,
     };

@@ -312,6 +312,7 @@ const createEmptyProjectFormData = () => ({
   project_buyer_id: "",
   project_property_id: "",
   quotation_prepared_id: "",
+  quotation_sales_id: null,
   project_category_id: "",
   project_service_id: "",
   project_remarks: "",
@@ -499,6 +500,7 @@ const ProjectFormPage = () => {
           "",
         quotation_prepared_id:
           data.quotation_prepared_id?.toString() || "",
+        quotation_sales_id: data.quotation_sales_id ?? null,
         project_category_id:
           data.project_category_id || data.quotation_category_id || data.category_id || "",
         project_service_id:
@@ -1284,6 +1286,7 @@ const ProjectFormPage = () => {
       project_buyer_id: buyerId,
       project_property_id: propertyId,
       quotation_prepared_id: Number(formData.quotation_prepared_id),
+      quotation_sales_id: formData.quotation_sales_id ?? null,
       project_category_id: categoryId,
       project_service_id: serviceId,
       project_remarks: remarks,
