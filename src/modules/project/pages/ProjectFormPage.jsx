@@ -209,6 +209,16 @@ const groupSubsToServices = (subsList) => {
       notes: item.project_sub_notes ?? item.quotation_sub_notes ?? item.sub_notes ?? item.notes ?? "",
       quotation_sub_isInstalled:
         item.quotation_sub_isInstalled ?? item.project_sub_isInstalled ?? null,
+      quotation_sub_isorder:
+        item.quotation_sub_isorder ?? item.project_sub_isorder ?? null,
+      quotation_sub_order_qnty:
+        item.quotation_sub_order_qnty ?? item.project_sub_order_qnty ?? null,
+      quotation_sub_isorder_received:
+        item.quotation_sub_isorder_received ??
+        item.project_sub_isorder_received ??
+        null,
+      quotation_sub_received_qnty:
+        item.quotation_sub_received_qnty ?? item.project_sub_received_qnty ?? null,
     });
   });
 
@@ -268,6 +278,12 @@ const flattenServicesToSubs = (servicesList) => {
               quotation_sub_status: status,
               quotation_sub_notes: product.notes || "",
               quotation_sub_isInstalled: product.quotation_sub_isInstalled ?? null,
+              quotation_sub_isorder: product.quotation_sub_isorder ?? null,
+              quotation_sub_order_qnty: product.quotation_sub_order_qnty ?? null,
+              quotation_sub_isorder_received:
+                product.quotation_sub_isorder_received ?? null,
+              quotation_sub_received_qnty:
+                product.quotation_sub_received_qnty ?? null,
             });
           }
         });
