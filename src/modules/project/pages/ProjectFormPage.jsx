@@ -207,6 +207,8 @@ const groupSubsToServices = (subsList) => {
       quantity: Number(item.project_sub_quantity ?? item.quotation_sub_quantity ?? item.sub_quantity ?? item.quantity) || 1,
       status: item.project_sub_status || item.quotation_sub_status || item.sub_status || "Pending",
       notes: item.project_sub_notes ?? item.quotation_sub_notes ?? item.sub_notes ?? item.notes ?? "",
+      quotation_sub_isInstalled:
+        item.quotation_sub_isInstalled ?? item.project_sub_isInstalled ?? null,
     });
   });
 
@@ -265,6 +267,7 @@ const flattenServicesToSubs = (servicesList) => {
               quotation_sub_amount: amount,
               quotation_sub_status: status,
               quotation_sub_notes: product.notes || "",
+              quotation_sub_isInstalled: product.quotation_sub_isInstalled ?? null,
             });
           }
         });
@@ -295,6 +298,7 @@ const createEmptyProjectFormData = () => ({
   project_category_id: "",
   project_service_id: "",
   project_remarks: "",
+  quotation_credentials: null,
   project_status: "Project",
   quotation_booing_confirmation: 30,
   quotation_hardware: 60,
@@ -484,6 +488,7 @@ const ProjectFormPage = () => {
           data.project_service_id || data.quotation_service_id || data.service_id || "",
         project_remarks:
           data.project_remarks || data.quotation_remarks || data.remarks || "",
+        quotation_credentials: data.quotation_credentials ?? null,
         project_status:
           data.project_status || data.status || data.quotation_status || "Project",
         quotation_booing_confirmation:
@@ -1288,6 +1293,7 @@ const ProjectFormPage = () => {
       quotation_category_id: categoryId,
       quotation_service_id: serviceId,
       quotation_remarks: remarks,
+      quotation_credentials: formData.quotation_credentials ?? null,
       quotation_status: status,
       subs: flattenedSubs,
       ...overrides,
