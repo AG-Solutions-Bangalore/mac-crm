@@ -72,6 +72,7 @@ import {
   createEmptyProductRow,
   createEmptyServiceBlock,
   ensureServicesUids,
+  filterAvailableServiceOptions,
   findFirstIncompleteServiceField,
   getFriendlySaveError,
   hasIncompleteServicesEntries,
@@ -2386,7 +2387,11 @@ const ProjectFormPage = () => {
                               opt ? opt.value : ""
                             )
                           }
-                          options={allServiceOptions}
+                          options={filterAvailableServiceOptions(
+                            allServiceOptions,
+                            servicesState,
+                            srvIdx
+                          )}
                           placeholder="Select Service"
                           showAddButton={!isRestrictedUser}
                           addLabel={isRestrictedUser ? undefined : "+ Add Service"}

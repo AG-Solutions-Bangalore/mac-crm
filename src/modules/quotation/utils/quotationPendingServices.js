@@ -40,6 +40,22 @@ export const createEmptyServiceBlock = () => ({
 
 export const createDefaultServicesState = () => [createEmptyServiceBlock()];
 
+/** Exclude services already selected in other service blocks while keeping current block's value. */
+export const filterAvailableServiceOptions = (
+  options = [],
+  servicesState = [],
+  currentIndex = -1
+) => {
+  const usedIds = new Set(
+    (servicesState || [])
+      .map((srv, idx) =>
+        idx === currentIndex ? null : srv?.serviceId?.toString()
+      )
+      .filter(Boolean)
+  );
+  return options.filter((opt) => !usedIds.has(opt?.value?.toString()));
+};
+
 /** Ensure every node in servicesState carries a stable _uid and normalized notes field. */
 export const ensureServicesUids = (servicesList = []) =>
   (servicesList || []).map((srv) => ({

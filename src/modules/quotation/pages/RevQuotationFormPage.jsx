@@ -60,6 +60,7 @@ import {
   createEmptyServiceBlock,
   createUid,
   ensureServicesUids,
+  filterAvailableServiceOptions,
   findFirstIncompleteServiceField,
   getFriendlySaveError,
   hasAnyServiceData,
@@ -2513,10 +2514,14 @@ const RevQuotationFormPage = () => {
                                 </Label>
                                 <div className="flex-1 min-w-0 max-w-md">
                                   <SelectWithAdd
-                                    options={activeServicesForRows.map((s) => ({
-                                      value: s.id?.toString(),
-                                      label: s.service_name,
-                                    }))}
+                                    options={filterAvailableServiceOptions(
+                                      activeServicesForRows.map((s) => ({
+                                        value: s.id?.toString(),
+                                        label: s.service_name,
+                                      })),
+                                      servicesState,
+                                      serviceIndex,
+                                    )}
                                     value={srv.serviceId}
                                     onChange={(option) =>
                                       handleNestedFieldChange(
