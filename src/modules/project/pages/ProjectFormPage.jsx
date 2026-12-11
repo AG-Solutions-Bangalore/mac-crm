@@ -43,7 +43,10 @@ import { useActiveCategoriesQuery } from "../../category/hooks/useCategory";
 import { useActiveFloorsQuery, useCreateFloorMutation } from "../../floor/hooks/useFloor";
 import { useActiveAreasQuery, useCreateAreaMutation } from "../../area/hooks/useArea";
 import { useActiveBrandsQuery, useCreateBrandMutation } from "../../brand/hooks/useBrand";
-import { useActiveSalesTeamQuery } from "../../sales-team/hooks/useSalesTeam";
+import {
+  useActiveSalesTeamQuery,
+  useFieldTeamQuery,
+} from "../../sales-team/hooks/useSalesTeam";
 import { getSalesTeamMemberId } from "../../sales-team/api/salesTeamApi";
 import PreparedByPicker from "../../quotation/components/report/PreparedByPicker";
 import { useCreateProductMutation } from "../../product/hooks/useProduct";
@@ -408,6 +411,7 @@ const ProjectFormPage = () => {
   const { data: areasData, isLoading: areasLoading, refetch: refetchAreas } = useActiveAreasQuery();
   const { data: brandsData, isLoading: brandsLoading, refetch: refetchBrands } = useActiveBrandsQuery();
   const { data: activeMembersData, isLoading: salesTeamLoading } = useActiveSalesTeamQuery();
+  const { data: fieldTeamData, isLoading: fieldTeamLoading } = useFieldTeamQuery();
   const queryClient = useQueryClient();
 
   // Fetch products matching selected categories and services
@@ -1270,7 +1274,9 @@ const ProjectFormPage = () => {
       project_buyer_id: buyerId,
       project_property_id: propertyId,
       quotation_prepared_id: Number(formData.quotation_prepared_id),
-      quotation_sales_id: formData.quotation_sales_id ?? null,
+      quotation_sales_id: formData.quotation_sales_id
+        ? Number(formData.quotation_sales_id)
+        : null,
       project_category_id: categoryId,
       project_service_id: serviceId,
       project_remarks: remarks,
@@ -1408,6 +1414,10 @@ const ProjectFormPage = () => {
     name: m.name || m.member_name || "Sales Team Member",
     phone: m.mobile || m.phone || "",
     email: m.email || "",
+  }));
+  const fieldTeamOptions = (fieldTeamData?.data || []).map((m) => ({
+    value: getSalesTeamMemberId(m)?.toString(),
+    label: m.mobile ? `${m.name} - ${m.mobile}` : m.name || "Field Team Member",
   }));
 
   // Create mode: masters load hone par Services + Categories sab tick ho jaye
@@ -2203,6 +2213,32 @@ const ProjectFormPage = () => {
                       quotation_prepared_id: id,
                     }))
                   }
+                />
+              </div>
+
+              {/* Field Team */}
+              <div className="space-y-2 md:col-span-3" data-error-field="field_team">
+                <Label className="flex">Field Team</Label>
+                <MemoizedSelect
+                  options={fieldTeamOptions}
+                  value={
+                    formData.quotation_sales_id
+                      ? fieldTeamOptions.find(
+                          (opt) => opt.value === String(formData.quotation_sales_id)
+                        ) || {
+                          value: String(formData.quotation_sales_id),
+                          label: String(formData.quotation_sales_id),
+                        }
+                      : null
+                  }
+                  onChange={(option) =>
+                    setFormData((prev) => ({
+                      ...prev,
+                      quotation_sales_id: option ? option.value : null,
+                    }))
+                  }
+                  placeholder="Select Field Team"
+                  isLoading={fieldTeamLoading}
                 />
               </div>
             </div>

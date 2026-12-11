@@ -19,6 +19,11 @@ export const salesTeamApi = {
     return response.data;
   },
 
+  getFieldTeamMembers: async () => {
+    const response = await apiClient.get("/panel-fetch-field-team");
+    return response.data;
+  },
+
   createMember: async (data) => {
     const response = await apiClient.post("/create-sales-team", {
       name: data.name,

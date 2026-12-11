@@ -31,7 +31,10 @@ import { useActiveCategoriesQuery } from "../../category/hooks/useCategory";
 import { useActiveFloorsQuery, useCreateFloorMutation } from "../../floor/hooks/useFloor";
 import { useActiveAreasQuery, useCreateAreaMutation } from "../../area/hooks/useArea";
 import { useActiveBrandsQuery, useCreateBrandMutation } from "../../brand/hooks/useBrand";
-import { useActiveSalesTeamQuery } from "../../sales-team/hooks/useSalesTeam";
+import {
+  useActiveSalesTeamQuery,
+  useFieldTeamQuery,
+} from "../../sales-team/hooks/useSalesTeam";
 import { getSalesTeamMemberId } from "../../sales-team/api/salesTeamApi";
 import PreparedByPicker from "../../quotation/components/report/PreparedByPicker";
 import TimelineLineNavigator from "../../quotation/components/TimelineLineNavigator";
@@ -355,6 +358,7 @@ const RevProjectFormPage = () => {
   const { data: areasData, isLoading: areasLoading, refetch: refetchAreas } = useActiveAreasQuery();
   const { data: brandsData, isLoading: brandsLoading, refetch: refetchBrands } = useActiveBrandsQuery();
   const { data: activeMembersData, isLoading: salesTeamLoading } = useActiveSalesTeamQuery();
+  const { data: fieldTeamData, isLoading: fieldTeamLoading } = useFieldTeamQuery();
 
   // Fetch parent project for prefilling revised details on CREATE mode, and checking finish work date
   const { data: parentQuotationData, isLoading: parentLoading } = useProjectQuery(parentId);
@@ -1788,7 +1792,9 @@ const RevProjectFormPage = () => {
       quotation_installation_amount: installationAmount,
       quotation_discount_amount: discountAmount,
       quotation_prepared_id: formData.quotation_prepared_id ? Number(formData.quotation_prepared_id) : null,
-      quotation_sales_id: formData.quotation_sales_id ?? null,
+      quotation_sales_id: formData.quotation_sales_id
+        ? Number(formData.quotation_sales_id)
+        : null,
       quotation_credentials: formData.quotation_credentials ?? null,
       subs: flattenedSubs,
     };
@@ -1969,6 +1975,10 @@ const RevProjectFormPage = () => {
     name: m.name || m.member_name || "Sales Team Member",
     phone: m.mobile || m.phone || "",
     email: m.email || "",
+  }));
+  const fieldTeamOptions = (fieldTeamData?.data || []).map((m) => ({
+    value: getSalesTeamMemberId(m)?.toString(),
+    label: m.mobile ? `${m.name} - ${m.mobile}` : m.name || "Field Team Member",
   }));
 
   const checkedCategories = formData.quotation_category_id ? formData.quotation_category_id.split(",") : [];
@@ -2318,6 +2328,32 @@ const RevProjectFormPage = () => {
                       quotation_prepared_id: id,
                     }))
                   }
+                />
+              </div>
+
+              {/* Field Team */}
+              <div className="space-y-2 flex-1 min-w-0" data-error-field="field_team">
+                <Label>Field Team</Label>
+                <MemoizedSelect
+                  options={fieldTeamOptions}
+                  value={
+                    formData.quotation_sales_id
+                      ? fieldTeamOptions.find(
+                          (opt) => opt.value === String(formData.quotation_sales_id)
+                        ) || {
+                          value: String(formData.quotation_sales_id),
+                          label: String(formData.quotation_sales_id),
+                        }
+                      : null
+                  }
+                  onChange={(option) =>
+                    setFormData((prev) => ({
+                      ...prev,
+                      quotation_sales_id: option ? option.value : null,
+                    }))
+                  }
+                  placeholder="Select Field Team"
+                  isLoading={fieldTeamLoading}
                 />
               </div>
             </div>
