@@ -38,6 +38,16 @@ export function useActiveSalesTeamQuery() {
   });
 }
 
+export function useFieldTeamQuery() {
+  return useQuery({
+    queryKey: ["field-team-active"],
+    queryFn: salesTeamApi.getFieldTeamMembers,
+    staleTime: 1000 * 60 * 5,
+    refetchOnWindowFocus: false,
+    retry: 1,
+  });
+}
+
 export function useCreateSalesTeamMemberMutation() {
   const queryClient = useQueryClient();
   return useMutation({
