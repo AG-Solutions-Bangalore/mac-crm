@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useCallback } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { motion, useReducedMotion } from "framer-motion";
 import {
   ArrowLeft,
   Award,
@@ -68,6 +69,7 @@ const STATUS_BADGE_STYLES = {
 const RevProjectListPage = () => {
   const { id: parentId } = useParams();
   const navigate = useNavigate();
+  const prefersReducedMotion = useReducedMotion();
 
   const [page, setPage] = useState(1);
   const [searchTerm, setSearchTerm] = useState("");
@@ -141,7 +143,6 @@ const RevProjectListPage = () => {
   );
   const {
     data: latestRevisionDetail,
-    isLoading: isLatestRevisionDetailLoading,
     isError: isLatestRevisionDetailError,
   } = useRevProjectQuery(latestRevId, shouldFetchLatestRevisionDetails);
   const latestRevisionSubs =
@@ -320,42 +321,6 @@ const RevProjectListPage = () => {
         ),
       },
       {
-        id: "installation_progress",
-        header: "Installation",
-        cell: ({ row }) => {
-          if (Number(row.original.id) !== latestRevId) {
-            return <span className="text-xs text-muted-foreground">-</span>;
-          }
-
-          if (latestRevisionProgress) {
-            return (
-              <span className="flex flex-col text-xs">
-                <span className="font-semibold tabular-nums text-foreground">
-                  {latestRevisionProgress.percentage}%
-                </span>
-                <span className="text-[11px] text-muted-foreground">
-                  {latestRevisionProgress.installed}/{latestRevisionProgress.total} installed
-                </span>
-              </span>
-            );
-          }
-
-          if (isLatestRevisionDetailLoading) {
-            return <span className="text-xs text-muted-foreground">-</span>;
-          }
-
-          if (isLatestRevisionDetailError) {
-            return (
-              <span className="text-xs text-destructive" title="Could not load revised project items">
-                Unavailable
-              </span>
-            );
-          }
-
-          return <span className="text-xs text-muted-foreground">-</span>;
-        },
-      },
-      {
         accessorKey: "quotation_status",
         header: "Status",
         cell: ({ row }) => {
@@ -528,13 +493,10 @@ const RevProjectListPage = () => {
     [
       approveMutation.isPending,
       handleApprove,
-      isLatestRevisionDetailError,
-      isLatestRevisionDetailLoading,
       isLocked,
       isParentComplete,
       isParentOngoing,
       latestRevId,
-      latestRevisionProgress,
       navigate,
       openHistory,
       page,
@@ -593,6 +555,66 @@ const RevProjectListPage = () => {
             </p>
           </div>
         </div>
+      )}
+
+      {latestRevisionProgress && (
+        <section
+          aria-label="Latest revision installation progress"
+          className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-top-2 motion-safe:duration-300 rounded-xl border border-border bg-card px-4 py-3"
+        >
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold text-foreground">
+                Latest revision installation
+              </h2>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Installed items contribute up to 30% of total project progress.
+              </p>
+            </div>
+            <div className="w-full sm:max-w-sm">
+              <div className="mb-1.5 flex items-center justify-between gap-4 text-xs">
+                <span className="text-muted-foreground">
+                  {latestRevisionProgress.installed} of {latestRevisionProgress.total} installed
+                </span>
+                <span className="font-semibold tabular-nums text-foreground">
+                  {latestRevisionProgress.percentage}%
+                </span>
+              </div>
+              <div
+                aria-label="Installation progress"
+                aria-valuemax={100}
+                aria-valuemin={0}
+                aria-valuenow={latestRevisionProgress.percentage}
+                aria-valuetext={`${latestRevisionProgress.percentage}%; ${latestRevisionProgress.installed} of ${latestRevisionProgress.total} items installed`}
+                className="h-2 w-full overflow-hidden rounded-full bg-primary/20"
+                role="progressbar"
+              >
+                <motion.div
+                  animate={{
+                    scaleX: latestRevisionProgress.percentage / 100,
+                  }}
+                  className="h-full w-full origin-left rounded-full bg-primary"
+                  initial={prefersReducedMotion ? false : { scaleX: 0 }}
+                  transition={
+                    prefersReducedMotion
+                      ? { duration: 0 }
+                      : {
+                          duration: 0.8,
+                          ease: [0.16, 1, 0.3, 1],
+                          delay: 0.1,
+                        }
+                  }
+                />
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {latestRevId && isLatestRevisionDetailError && (
+        <p className="text-sm text-destructive" role="status">
+          Could not load installation progress for the latest revision.
+        </p>
       )}
 
       <DataTable
