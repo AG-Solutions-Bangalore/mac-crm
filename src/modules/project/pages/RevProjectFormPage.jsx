@@ -2496,14 +2496,14 @@ const RevProjectFormPage = () => {
             </div>
             <div className="mt-4 space-y-2">
               <Label htmlFor="quotation_credentials">
-                Quotation Credentials <span className="text-muted-foreground">(optional)</span>
+                Credentials <span className="text-muted-foreground">(optional)</span>
               </Label>
               <Textarea
                 id="quotation_credentials"
                 name="quotation_credentials"
                 value={formData.quotation_credentials ?? ""}
                 onChange={handleInputChange}
-                placeholder="Enter quotation credentials"
+                placeholder="Credentials"
                 rows={3}
                 className="bg-transparent border-slate-200 dark:border-slate-800"
               />
