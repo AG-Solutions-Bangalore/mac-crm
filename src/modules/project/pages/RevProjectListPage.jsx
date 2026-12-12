@@ -31,10 +31,12 @@ import {
 } from "@/components/ui/select";
 import {
   useProjectQuery,
+  useRevProjectQuery,
   useRevProjectsQuery,
   useApproveRevProjectMutation,
 } from "../hooks/useProject";
 import { projectApi } from "../api/projectApi";
+import { calculateInstallationProgress } from "../utils/installationProgress";
 import { useCyearQuery } from "@/modules/quotation/hooks/useQuotation";
 
 const formatDate = (value) => {
@@ -125,6 +127,31 @@ const RevProjectListPage = () => {
     }
     return Number.isFinite(maxId) ? maxId : null;
   }, [latestRevData, items]);
+
+  const latestRevisionRow = useMemo(() => {
+    const revisions = latestRevData?.data?.data || items;
+    return (
+      revisions.find((item) => Number(item?.id) === latestRevId) ||
+      items.find((item) => Number(item?.id) === latestRevId) ||
+      null
+    );
+  }, [latestRevData, items, latestRevId]);
+  const shouldFetchLatestRevisionDetails = Boolean(
+    latestRevId && !Array.isArray(latestRevisionRow?.subs)
+  );
+  const {
+    data: latestRevisionDetail,
+    isLoading: isLatestRevisionDetailLoading,
+    isError: isLatestRevisionDetailError,
+  } = useRevProjectQuery(latestRevId, shouldFetchLatestRevisionDetails);
+  const latestRevisionSubs =
+    latestRevisionRow?.subs ??
+    latestRevisionDetail?.data?.subs ??
+    latestRevisionDetail?.subs;
+  const latestRevisionProgress = useMemo(
+    () => calculateInstallationProgress(latestRevisionSubs),
+    [latestRevisionSubs]
+  );
 
   const fetchHistory = useCallback(
     (quotationRefRev) => projectApi.getRevProjectHistory(quotationRefRev),
@@ -291,6 +318,42 @@ const RevProjectListPage = () => {
             {formatAmount(row.original.quotation_amount)}
           </span>
         ),
+      },
+      {
+        id: "installation_progress",
+        header: "Installation",
+        cell: ({ row }) => {
+          if (Number(row.original.id) !== latestRevId) {
+            return <span className="text-xs text-muted-foreground">-</span>;
+          }
+
+          if (latestRevisionProgress) {
+            return (
+              <span className="flex flex-col text-xs">
+                <span className="font-semibold tabular-nums text-foreground">
+                  {latestRevisionProgress.percentage}%
+                </span>
+                <span className="text-[11px] text-muted-foreground">
+                  {latestRevisionProgress.installed}/{latestRevisionProgress.total} installed
+                </span>
+              </span>
+            );
+          }
+
+          if (isLatestRevisionDetailLoading) {
+            return <span className="text-xs text-muted-foreground">-</span>;
+          }
+
+          if (isLatestRevisionDetailError) {
+            return (
+              <span className="text-xs text-destructive" title="Could not load revised project items">
+                Unavailable
+              </span>
+            );
+          }
+
+          return <span className="text-xs text-muted-foreground">-</span>;
+        },
       },
       {
         accessorKey: "quotation_status",
@@ -462,7 +525,23 @@ const RevProjectListPage = () => {
         },
       },
     ],
-    [approveMutation.isPending, handleApprove, isLocked, isParentComplete, isParentOngoing, latestRevId, navigate, openHistory, page, pageSize, parentId, refetch]
+    [
+      approveMutation.isPending,
+      handleApprove,
+      isLatestRevisionDetailError,
+      isLatestRevisionDetailLoading,
+      isLocked,
+      isParentComplete,
+      isParentOngoing,
+      latestRevId,
+      latestRevisionProgress,
+      navigate,
+      openHistory,
+      page,
+      pageSize,
+      parentId,
+      refetch,
+    ]
   );
 
   if (isError) {
