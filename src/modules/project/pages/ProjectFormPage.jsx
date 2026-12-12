@@ -212,7 +212,7 @@ const groupSubsToServices = (subsList) => {
       status: item.project_sub_status || item.quotation_sub_status || item.sub_status || "Pending",
       notes: item.project_sub_notes ?? item.quotation_sub_notes ?? item.sub_notes ?? item.notes ?? "",
       quotation_sub_isInstalled:
-        item.quotation_sub_isInstalled ?? item.project_sub_isInstalled ?? null,
+        item.quotation_sub_isInstalled ?? item.project_sub_isInstalled ?? 0,
     });
   });
 
@@ -271,7 +271,10 @@ const flattenServicesToSubs = (servicesList) => {
               quotation_sub_amount: amount,
               quotation_sub_status: status,
               quotation_sub_notes: product.notes || "",
-              quotation_sub_isInstalled: product.quotation_sub_isInstalled ?? null,
+              project_sub_isInstalled:
+                Number(product.quotation_sub_isInstalled) === 1 ? 1 : 0,
+              quotation_sub_isInstalled:
+                Number(product.quotation_sub_isInstalled) === 1 ? 1 : 0,
             });
           }
         });
@@ -2330,6 +2333,19 @@ const ProjectFormPage = () => {
                 </select>
               </div>
             </div>
+            <div className="mt-4 space-y-2">
+              <Label htmlFor="quotation_credentials">
+                Quotation Credentials <span className="text-muted-foreground">(optional)</span>
+              </Label>
+              <Textarea
+                id="quotation_credentials"
+                name="quotation_credentials"
+                value={formData.quotation_credentials ?? ""}
+                onChange={handleInputChange}
+                placeholder="Enter quotation credentials"
+                rows={3}
+              />
+            </div>
           </CardContent>
         </Card>
 
@@ -2788,6 +2804,24 @@ const ProjectFormPage = () => {
                                         placeholder="Remark / Notes (optional) — shown in the report"
                                         className="h-8 text-xs"
                                       />
+                                      <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                                        <input
+                                          type="checkbox"
+                                          checked={Number(prod.quotation_sub_isInstalled) === 1}
+                                          onChange={(e) =>
+                                            handleNestedFieldChange(
+                                              srvIdx,
+                                              flrIdx,
+                                              areaIdx,
+                                              prodIdx,
+                                              "quotation_sub_isInstalled",
+                                              e.target.checked ? 1 : 0
+                                            )
+                                          }
+                                          className="h-4 w-4 rounded border-slate-300 dark:border-slate-700"
+                                        />
+                                        Installed
+                                      </label>
                                     </div>
                                   );
                                 })}

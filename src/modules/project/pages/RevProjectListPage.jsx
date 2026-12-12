@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useCallback } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { motion, useReducedMotion } from "framer-motion";
 import {
   ArrowLeft,
   Award,
@@ -31,10 +32,12 @@ import {
 } from "@/components/ui/select";
 import {
   useProjectQuery,
+  useRevProjectQuery,
   useRevProjectsQuery,
   useApproveRevProjectMutation,
 } from "../hooks/useProject";
 import { projectApi } from "../api/projectApi";
+import { calculateInstallationProgress } from "../utils/installationProgress";
 import { useCyearQuery } from "@/modules/quotation/hooks/useQuotation";
 
 const formatDate = (value) => {
@@ -66,6 +69,7 @@ const STATUS_BADGE_STYLES = {
 const RevProjectListPage = () => {
   const { id: parentId } = useParams();
   const navigate = useNavigate();
+  const prefersReducedMotion = useReducedMotion();
 
   const [page, setPage] = useState(1);
   const [searchTerm, setSearchTerm] = useState("");
@@ -125,6 +129,30 @@ const RevProjectListPage = () => {
     }
     return Number.isFinite(maxId) ? maxId : null;
   }, [latestRevData, items]);
+
+  const latestRevisionRow = useMemo(() => {
+    const revisions = latestRevData?.data?.data || items;
+    return (
+      revisions.find((item) => Number(item?.id) === latestRevId) ||
+      items.find((item) => Number(item?.id) === latestRevId) ||
+      null
+    );
+  }, [latestRevData, items, latestRevId]);
+  const shouldFetchLatestRevisionDetails = Boolean(
+    latestRevId && !Array.isArray(latestRevisionRow?.subs)
+  );
+  const {
+    data: latestRevisionDetail,
+    isError: isLatestRevisionDetailError,
+  } = useRevProjectQuery(latestRevId, shouldFetchLatestRevisionDetails);
+  const latestRevisionSubs =
+    latestRevisionRow?.subs ??
+    latestRevisionDetail?.data?.subs ??
+    latestRevisionDetail?.subs;
+  const latestRevisionProgress = useMemo(
+    () => calculateInstallationProgress(latestRevisionSubs),
+    [latestRevisionSubs]
+  );
 
   const fetchHistory = useCallback(
     (quotationRefRev) => projectApi.getRevProjectHistory(quotationRefRev),
@@ -462,7 +490,20 @@ const RevProjectListPage = () => {
         },
       },
     ],
-    [approveMutation.isPending, handleApprove, isLocked, isParentComplete, isParentOngoing, latestRevId, navigate, openHistory, page, pageSize, parentId, refetch]
+    [
+      approveMutation.isPending,
+      handleApprove,
+      isLocked,
+      isParentComplete,
+      isParentOngoing,
+      latestRevId,
+      navigate,
+      openHistory,
+      page,
+      pageSize,
+      parentId,
+      refetch,
+    ]
   );
 
   if (isError) {
@@ -514,6 +555,66 @@ const RevProjectListPage = () => {
             </p>
           </div>
         </div>
+      )}
+
+      {latestRevisionProgress && (
+        <section
+          aria-label="Latest revision installation progress"
+          className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-top-2 motion-safe:duration-300 rounded-xl border border-border bg-card px-4 py-3"
+        >
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold text-foreground">
+                Latest revision installation
+              </h2>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Installed items contribute up to 30% of total project progress.
+              </p>
+            </div>
+            <div className="w-full sm:max-w-sm">
+              <div className="mb-1.5 flex items-center justify-between gap-4 text-xs">
+                <span className="text-muted-foreground">
+                  {latestRevisionProgress.installed} of {latestRevisionProgress.total} installed
+                </span>
+                <span className="font-semibold tabular-nums text-foreground">
+                  {latestRevisionProgress.percentage}%
+                </span>
+              </div>
+              <div
+                aria-label="Installation progress"
+                aria-valuemax={100}
+                aria-valuemin={0}
+                aria-valuenow={latestRevisionProgress.percentage}
+                aria-valuetext={`${latestRevisionProgress.percentage}%; ${latestRevisionProgress.installed} of ${latestRevisionProgress.total} items installed`}
+                className="h-2 w-full overflow-hidden rounded-full bg-primary/20"
+                role="progressbar"
+              >
+                <motion.div
+                  animate={{
+                    scaleX: latestRevisionProgress.percentage / 100,
+                  }}
+                  className="h-full w-full origin-left rounded-full bg-primary"
+                  initial={prefersReducedMotion ? false : { scaleX: 0 }}
+                  transition={
+                    prefersReducedMotion
+                      ? { duration: 0 }
+                      : {
+                          duration: 0.8,
+                          ease: [0.16, 1, 0.3, 1],
+                          delay: 0.1,
+                        }
+                  }
+                />
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {latestRevId && isLatestRevisionDetailError && (
+        <p className="text-sm text-destructive" role="status">
+          Could not load installation progress for the latest revision.
+        </p>
       )}
 
       <DataTable
