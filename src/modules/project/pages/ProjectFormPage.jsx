@@ -15,7 +15,9 @@ import {
   CheckCircle2,
   AlertCircle,
   RotateCcw,
+  GripVertical,
 } from "lucide-react";
+import { DragDropContext, Droppable, Draggable } from "@hello-pangea/dnd";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -870,6 +872,102 @@ const ProjectFormPage = () => {
         )
       );
     }
+  };
+
+  const handleDragEnd = (result) => {
+    const { source, destination, type } = result;
+    if (!destination) return;
+    if (
+      source.droppableId === destination.droppableId &&
+      source.index === destination.index
+    ) {
+      return;
+    }
+
+    setServicesState((prev) => {
+      const updated = [...prev];
+
+      if (type === "service") {
+        const [moved] = updated.splice(source.index, 1);
+        updated.splice(destination.index, 0, moved);
+        return updated;
+      }
+
+      if (type === "floor") {
+        const sIdx = Number(source.droppableId.replace("floors-", ""));
+        const destSIdx = Number(destination.droppableId.replace("floors-", ""));
+        if (sIdx !== destSIdx) return prev;
+        const floors = [...updated[sIdx].floors];
+        const [moved] = floors.splice(source.index, 1);
+        floors.splice(destination.index, 0, moved);
+        updated[sIdx] = { ...updated[sIdx], floors };
+        return updated;
+      }
+
+      if (type === "area") {
+        const [, sIdxStr, fIdxStr] = source.droppableId.split("-");
+        const [, destSIdxStr, destFIdxStr] = destination.droppableId.split("-");
+        const sIdx = Number(sIdxStr);
+        const fIdx = Number(fIdxStr);
+        const destSIdx = Number(destSIdxStr);
+        const destFIdx = Number(destFIdxStr);
+        if (sIdx !== destSIdx || fIdx !== destFIdx) return prev;
+        const areas = [...updated[sIdx].floors[fIdx].areas];
+        const [moved] = areas.splice(source.index, 1);
+        areas.splice(destination.index, 0, moved);
+        const floors = [...updated[sIdx].floors];
+        floors[fIdx] = { ...floors[fIdx], areas };
+        updated[sIdx] = { ...updated[sIdx], floors };
+        return updated;
+      }
+
+      if (type === "product") {
+        const [, sIdxStr, fIdxStr, aIdxStr] = source.droppableId.split("-");
+        const [, destSIdxStr, destFIdxStr, destAIdxStr] = destination.droppableId.split("-");
+        const sIdx = Number(sIdxStr);
+        const fIdx = Number(fIdxStr);
+        const aIdx = Number(aIdxStr);
+        const destSIdx = Number(destSIdxStr);
+        const destFIdx = Number(destFIdxStr);
+        const destAIdx = Number(destAIdxStr);
+
+        // Within same area
+        if (sIdx === destSIdx && fIdx === destFIdx && aIdx === destAIdx) {
+          const prods = [...updated[sIdx].floors[fIdx].areas[aIdx].products];
+          const [moved] = prods.splice(source.index, 1);
+          prods.splice(destination.index, 0, moved);
+
+          const areas = [...updated[sIdx].floors[fIdx].areas];
+          areas[aIdx] = { ...areas[aIdx], products: prods };
+          const floors = [...updated[sIdx].floors];
+          floors[fIdx] = { ...floors[fIdx], areas };
+          updated[sIdx] = { ...updated[sIdx], floors };
+          return updated;
+        }
+
+        // Cross-area product move
+        const sourceProds = [...updated[sIdx].floors[fIdx].areas[aIdx].products];
+        const destProds = [...updated[destSIdx].floors[destFIdx].areas[destAIdx].products];
+        const [moved] = sourceProds.splice(source.index, 1);
+        destProds.splice(destination.index, 0, moved);
+
+        const srcAreas = [...updated[sIdx].floors[fIdx].areas];
+        srcAreas[aIdx] = { ...srcAreas[aIdx], products: sourceProds };
+        const srcFloors = [...updated[sIdx].floors];
+        srcFloors[fIdx] = { ...srcFloors[fIdx], areas: srcAreas };
+        updated[sIdx] = { ...updated[sIdx], floors: srcFloors };
+
+        const dstAreas = [...updated[destSIdx].floors[destFIdx].areas];
+        dstAreas[destAIdx] = { ...dstAreas[destAIdx], products: destProds };
+        const dstFloors = [...updated[destSIdx].floors];
+        dstFloors[destFIdx] = { ...dstFloors[destFIdx], areas: dstAreas };
+        updated[destSIdx] = { ...updated[destSIdx], floors: dstFloors };
+
+        return updated;
+      }
+
+      return prev;
+    });
   };
 
   const removeArea = (serviceIndex, floorIndex, areaIndex) => {
@@ -2390,6 +2488,9 @@ const ProjectFormPage = () => {
               </div>
             </div>
 
+            <DragDropContext onDragEnd={handleDragEnd}>
+              <Droppable droppableId="services-root" type="service">
+                {(provided) => (
             <div className="relative ml-1.5 sm:ml-4" data-error-field="line-items">
               <TimelineLineNavigator
                 type="service"
@@ -2398,12 +2499,28 @@ const ProjectFormPage = () => {
                 floorOptions={floors}
                 areaOptions={areas}
               />
-              <div className="relative pl-3.5 sm:pl-6 border-l-2 border-slate-200 dark:border-slate-800 space-y-6">
+              <div
+                ref={provided.innerRef}
+                {...provided.droppableProps}
+                className="relative pl-3.5 sm:pl-6 border-l-2 border-slate-200 dark:border-slate-800 space-y-6"
+              >
               {servicesState.map((srv, srvIdx) => (
+                <Draggable
+                  key={srv._uid || `srv-${srvIdx}`}
+                  draggableId={srv._uid || `srv-${srvIdx}`}
+                  index={srvIdx}
+                >
+                  {(dragProvided, dragSnapshot) => (
                 <div
-                  key={srv._uid || srvIdx}
+                  ref={dragProvided.innerRef}
+                  {...dragProvided.draggableProps}
+                  style={dragProvided.draggableProps.style}
                   id={`quotation-service-${srvIdx}`}
-                  className="border rounded-xl p-3 sm:p-4 bg-slate-50/50 dark:bg-slate-900/30 dark:border-slate-800 relative scroll-mt-20 transition-all duration-300"
+                  className={`border rounded-xl p-3 sm:p-4 bg-slate-50/50 dark:bg-slate-900/30 dark:border-slate-800 relative scroll-mt-20 transition-all duration-150 ${
+                    dragSnapshot.isDragging
+                      ? "shadow-2xl ring-2 ring-primary/50 bg-white dark:bg-slate-900 z-50 opacity-95"
+                      : ""
+                  }`}
                 >
                   <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pb-4 border-b dark:border-slate-800">
                     <div
@@ -2452,6 +2569,13 @@ const ProjectFormPage = () => {
                     </div>
 
                     <div className="flex items-center gap-2 justify-end shrink-0">
+                      <div
+                        {...dragProvided.dragHandleProps}
+                        className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-grab active:cursor-grabbing rounded hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors"
+                        title="Drag to reorder Service"
+                      >
+                        <GripVertical size={18} />
+                      </div>
                       <Button
                         type="button"
                         variant="outline"
@@ -2475,12 +2599,30 @@ const ProjectFormPage = () => {
                   </div>
 
                   {/* Floors under Service */}
-                  <div className="mt-4 space-y-4 pl-0 md:pl-4">
+                  <Droppable droppableId={`floors-${srvIdx}`} type="floor">
+                    {(floorProvided) => (
+                  <div
+                    ref={floorProvided.innerRef}
+                    {...floorProvided.droppableProps}
+                    className="mt-4 space-y-4 pl-0 md:pl-4"
+                  >
                     {srv.floors.map((flr, flrIdx) => (
+                      <Draggable
+                        key={flr._uid || `flr-${srvIdx}-${flrIdx}`}
+                        draggableId={flr._uid || `flr-${srvIdx}-${flrIdx}`}
+                        index={flrIdx}
+                      >
+                        {(flrDragProvided, flrDragSnapshot) => (
                       <div
-                        key={flr._uid || flrIdx}
+                        ref={flrDragProvided.innerRef}
+                        {...flrDragProvided.draggableProps}
+                        style={flrDragProvided.draggableProps.style}
                         id={`quotation-floor-${srvIdx}-${flrIdx}`}
-                        className="border rounded-lg p-2.5 sm:p-3 bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 scroll-mt-20 transition-all duration-300"
+                        className={`border rounded-lg p-2.5 sm:p-3 bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 scroll-mt-20 transition-all duration-150 ${
+                          flrDragSnapshot.isDragging
+                            ? "shadow-xl ring-2 ring-blue-500/50 z-40 opacity-95"
+                            : ""
+                        }`}
                       >
                         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pb-3 border-b dark:border-slate-800">
                           <div
@@ -2530,6 +2672,13 @@ const ProjectFormPage = () => {
                           </div>
 
                           <div className="flex items-center gap-2 justify-end shrink-0">
+                            <div
+                              {...flrDragProvided.dragHandleProps}
+                              className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-grab active:cursor-grabbing rounded hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors"
+                              title="Drag to reorder Floor"
+                            >
+                              <GripVertical size={16} />
+                            </div>
                             <Button
                               type="button"
                               variant="outline"
@@ -2554,11 +2703,29 @@ const ProjectFormPage = () => {
                         </div>
 
                         {/* Areas under Floor */}
-                        <div className="mt-3 space-y-3 pl-0 md:pl-4">
+                        <Droppable droppableId={`areas-${srvIdx}-${flrIdx}`} type="area">
+                          {(areaProvided) => (
+                        <div
+                          ref={areaProvided.innerRef}
+                          {...areaProvided.droppableProps}
+                          className="mt-3 space-y-3 pl-0 md:pl-4"
+                        >
                           {flr.areas.map((area, areaIdx) => (
+                            <Draggable
+                              key={area._uid || `area-${srvIdx}-${flrIdx}-${areaIdx}`}
+                              draggableId={area._uid || `area-${srvIdx}-${flrIdx}-${areaIdx}`}
+                              index={areaIdx}
+                            >
+                              {(areaDragProvided, areaDragSnapshot) => (
                             <div
-                              key={area._uid || areaIdx}
-                              className="border rounded-md p-2 sm:p-3 bg-slate-50/70 dark:bg-slate-900/60 dark:border-slate-800/80"
+                              ref={areaDragProvided.innerRef}
+                              {...areaDragProvided.draggableProps}
+                              style={areaDragProvided.draggableProps.style}
+                              className={`border rounded-md p-2 sm:p-3 bg-slate-50/70 dark:bg-slate-900/60 dark:border-slate-800/80 transition-all duration-150 ${
+                                areaDragSnapshot.isDragging
+                                  ? "shadow-xl ring-2 ring-amber-500/50 z-30 opacity-95"
+                                  : ""
+                              }`}
                             >
                               <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pb-2 border-b dark:border-slate-800">
                                 <div
@@ -2612,6 +2779,13 @@ const ProjectFormPage = () => {
                                 </div>
 
                                 <div className="flex items-center gap-2 justify-end shrink-0">
+                                  <div
+                                    {...areaDragProvided.dragHandleProps}
+                                    className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-grab active:cursor-grabbing rounded hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors"
+                                    title="Drag to reorder Area"
+                                  >
+                                    <GripVertical size={16} />
+                                  </div>
                                   <Button
                                     type="button"
                                     variant="outline"
@@ -2636,15 +2810,33 @@ const ProjectFormPage = () => {
                               </div>
 
                               {/* Products under Area */}
-                              <div className="mt-2 space-y-2">
+                              <Droppable droppableId={`products-${srvIdx}-${flrIdx}-${areaIdx}`} type="product">
+                                {(prodDroppableProvided) => (
+                              <div
+                                ref={prodDroppableProvided.innerRef}
+                                {...prodDroppableProvided.droppableProps}
+                                className="mt-2 space-y-2"
+                              >
                                 {area.products.map((prod, prodIdx) => {
                                   const rowProductOptions = getRowProductOptions(srv.serviceId);
                                   const emptyHint = getProductEmptyHint(srv.serviceId);
 
                                   return (
+                                    <Draggable
+                                      key={prod._uid || `prod-${srvIdx}-${flrIdx}-${areaIdx}-${prodIdx}`}
+                                      draggableId={prod._uid || `prod-${srvIdx}-${flrIdx}-${areaIdx}-${prodIdx}`}
+                                      index={prodIdx}
+                                    >
+                                      {(prodDragProvided, prodDragSnapshot) => (
                                     <div
-                                      key={prod._uid || prodIdx}
-                                      className="p-2 bg-white dark:bg-slate-900 rounded border border-slate-200 dark:border-slate-800 space-y-2"
+                                      ref={prodDragProvided.innerRef}
+                                      {...prodDragProvided.draggableProps}
+                                      style={prodDragProvided.draggableProps.style}
+                                      className={`p-2 bg-white dark:bg-slate-900 rounded border border-slate-200 dark:border-slate-800 space-y-2 transition-all duration-150 ${
+                                        prodDragSnapshot.isDragging
+                                          ? "shadow-xl ring-2 ring-primary/50 z-20 opacity-95"
+                                          : ""
+                                      }`}
                                     >
                                       <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                                         <div
@@ -2772,6 +2964,13 @@ const ProjectFormPage = () => {
                                                 prod,
                                               })}
                                             />
+                                            <div
+                                              {...prodDragProvided.dragHandleProps}
+                                              className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-grab active:cursor-grabbing rounded hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                                              title="Drag to reorder Product"
+                                            >
+                                              <GripVertical size={16} />
+                                            </div>
                                             {area.products.length > 1 && (
                                               <Button
                                                 type="button"
@@ -2823,19 +3022,40 @@ const ProjectFormPage = () => {
                                         Installed
                                       </label>
                                     </div>
+                                      )}
+                                    </Draggable>
                                   );
                                 })}
+                                {prodDroppableProvided.placeholder}
                               </div>
+                                )}
+                              </Droppable>
                             </div>
+                              )}
+                            </Draggable>
                           ))}
+                          {areaProvided.placeholder}
                         </div>
+                          )}
+                        </Droppable>
                       </div>
+                        )}
+                      </Draggable>
                     ))}
+                    {floorProvided.placeholder}
                   </div>
+                    )}
+                  </Droppable>
                 </div>
+                  )}
+                </Draggable>
               ))}
+              {provided.placeholder}
               </div>
             </div>
+                )}
+              </Droppable>
+            </DragDropContext>
 
             {/* Consultancy & Installation Charges */}
             <Card className="mt-4">

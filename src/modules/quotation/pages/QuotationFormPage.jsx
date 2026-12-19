@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { FileText, Loader2, Save, ArrowLeft, Plus, Trash2, CalendarDays, FileSpreadsheet, UserPlus, Copy, RefreshCw, CreditCard, BadgePercent, CheckCircle2, AlertCircle, RotateCcw } from "lucide-react";
+import { FileText, Loader2, Save, ArrowLeft, Plus, Trash2, CalendarDays, FileSpreadsheet, UserPlus, Copy, RefreshCw, CreditCard, BadgePercent, CheckCircle2, AlertCircle, RotateCcw, GripVertical } from "lucide-react";
+import { DragDropContext, Droppable, Draggable } from "@hello-pangea/dnd";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -826,6 +827,102 @@ const QuotationFormPage = () => {
         )
       );
     }
+  };
+
+  const handleDragEnd = (result) => {
+    const { source, destination, type } = result;
+    if (!destination) return;
+    if (
+      source.droppableId === destination.droppableId &&
+      source.index === destination.index
+    ) {
+      return;
+    }
+
+    setServicesState((prev) => {
+      const updated = [...prev];
+
+      if (type === "service") {
+        const [moved] = updated.splice(source.index, 1);
+        updated.splice(destination.index, 0, moved);
+        return updated;
+      }
+
+      if (type === "floor") {
+        const sIdx = Number(source.droppableId.replace("floors-", ""));
+        const destSIdx = Number(destination.droppableId.replace("floors-", ""));
+        if (sIdx !== destSIdx) return prev;
+        const floors = [...updated[sIdx].floors];
+        const [moved] = floors.splice(source.index, 1);
+        floors.splice(destination.index, 0, moved);
+        updated[sIdx] = { ...updated[sIdx], floors };
+        return updated;
+      }
+
+      if (type === "area") {
+        const [, sIdxStr, fIdxStr] = source.droppableId.split("-");
+        const [, destSIdxStr, destFIdxStr] = destination.droppableId.split("-");
+        const sIdx = Number(sIdxStr);
+        const fIdx = Number(fIdxStr);
+        const destSIdx = Number(destSIdxStr);
+        const destFIdx = Number(destFIdxStr);
+        if (sIdx !== destSIdx || fIdx !== destFIdx) return prev;
+        const areas = [...updated[sIdx].floors[fIdx].areas];
+        const [moved] = areas.splice(source.index, 1);
+        areas.splice(destination.index, 0, moved);
+        const floors = [...updated[sIdx].floors];
+        floors[fIdx] = { ...floors[fIdx], areas };
+        updated[sIdx] = { ...updated[sIdx], floors };
+        return updated;
+      }
+
+      if (type === "product") {
+        const [, sIdxStr, fIdxStr, aIdxStr] = source.droppableId.split("-");
+        const [, destSIdxStr, destFIdxStr, destAIdxStr] = destination.droppableId.split("-");
+        const sIdx = Number(sIdxStr);
+        const fIdx = Number(fIdxStr);
+        const aIdx = Number(aIdxStr);
+        const destSIdx = Number(destSIdxStr);
+        const destFIdx = Number(destFIdxStr);
+        const destAIdx = Number(destAIdxStr);
+
+        // Within same area
+        if (sIdx === destSIdx && fIdx === destFIdx && aIdx === destAIdx) {
+          const prods = [...updated[sIdx].floors[fIdx].areas[aIdx].products];
+          const [moved] = prods.splice(source.index, 1);
+          prods.splice(destination.index, 0, moved);
+
+          const areas = [...updated[sIdx].floors[fIdx].areas];
+          areas[aIdx] = { ...areas[aIdx], products: prods };
+          const floors = [...updated[sIdx].floors];
+          floors[fIdx] = { ...floors[fIdx], areas };
+          updated[sIdx] = { ...updated[sIdx], floors };
+          return updated;
+        }
+
+        // Cross-area product move
+        const sourceProds = [...updated[sIdx].floors[fIdx].areas[aIdx].products];
+        const destProds = [...updated[destSIdx].floors[destFIdx].areas[destAIdx].products];
+        const [moved] = sourceProds.splice(source.index, 1);
+        destProds.splice(destination.index, 0, moved);
+
+        const srcAreas = [...updated[sIdx].floors[fIdx].areas];
+        srcAreas[aIdx] = { ...srcAreas[aIdx], products: sourceProds };
+        const srcFloors = [...updated[sIdx].floors];
+        srcFloors[fIdx] = { ...srcFloors[fIdx], areas: srcAreas };
+        updated[sIdx] = { ...updated[sIdx], floors: srcFloors };
+
+        const dstAreas = [...updated[destSIdx].floors[destFIdx].areas];
+        dstAreas[destAIdx] = { ...dstAreas[destAIdx], products: destProds };
+        const dstFloors = [...updated[destSIdx].floors];
+        dstFloors[destFIdx] = { ...dstFloors[destFIdx], areas: dstAreas };
+        updated[destSIdx] = { ...updated[destSIdx], floors: dstFloors };
+
+        return updated;
+      }
+
+      return prev;
+    });
   };
 
   const removeArea = (serviceIndex, floorIndex, areaIndex) => {
@@ -2394,6 +2491,9 @@ const QuotationFormPage = () => {
               </div>
             ) : (
               <div className="space-y-8">
+              <DragDropContext onDragEnd={handleDragEnd}>
+                <Droppable droppableId="services-root" type="service">
+                  {(provided) => (
               <div className="relative ml-1.5 sm:ml-4">
                 <TimelineLineNavigator
                   type="service"
@@ -2402,12 +2502,28 @@ const QuotationFormPage = () => {
                   floorOptions={floors}
                   areaOptions={areas}
                 />
-                <div className="relative pl-3.5 sm:pl-6 border-l-2 border-slate-200 dark:border-slate-800 space-y-8">
+                <div
+                  ref={provided.innerRef}
+                  {...provided.droppableProps}
+                  className="relative pl-3.5 sm:pl-6 border-l-2 border-slate-200 dark:border-slate-800 space-y-8"
+                >
                   {servicesState.map((srv, serviceIndex) => (
+                    <Draggable
+                      key={srv._uid || `srv-${serviceIndex}`}
+                      draggableId={srv._uid || `srv-${serviceIndex}`}
+                      index={serviceIndex}
+                    >
+                      {(dragProvided, dragSnapshot) => (
                     <div
-                      key={srv._uid || serviceIndex}
+                      ref={dragProvided.innerRef}
+                      {...dragProvided.draggableProps}
+                      style={dragProvided.draggableProps.style}
                       id={`quotation-service-${serviceIndex}`}
-                      className="p-3 sm:p-5 border dark:border-slate-800 rounded-xl bg-slate-50/50 dark:bg-slate-950/20 shadow-sm space-y-4 scroll-mt-20 transition-all duration-300"
+                      className={`p-3 sm:p-5 border dark:border-slate-800 rounded-xl bg-slate-50/50 dark:bg-slate-950/20 shadow-sm space-y-4 scroll-mt-20 transition-all duration-150 ${
+                        dragSnapshot.isDragging
+                          ? "shadow-2xl ring-2 ring-primary/50 bg-white dark:bg-slate-900 z-50 opacity-95"
+                          : ""
+                      }`}
                     >
                     {/* Service Header */}
                     <div className="flex items-center justify-between gap-2 sm:gap-4 border-b dark:border-slate-800 pb-3">
@@ -2458,15 +2574,24 @@ const QuotationFormPage = () => {
                         </div>
                       </div>
 
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => removeService(serviceIndex)}
-                        className="text-red-500 hover:text-red-700 h-8 w-8 hover:bg-red-50 dark:hover:bg-red-950/20 shrink-0"
-                      >
-                        <Trash2 size={16} />
-                      </Button>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <div
+                          {...dragProvided.dragHandleProps}
+                          className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-grab active:cursor-grabbing rounded hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors"
+                          title="Drag to reorder Service"
+                        >
+                          <GripVertical size={18} />
+                        </div>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => removeService(serviceIndex)}
+                          className="text-red-500 hover:text-red-700 h-8 w-8 hover:bg-red-50 dark:hover:bg-red-950/20 shrink-0"
+                        >
+                          <Trash2 size={16} />
+                        </Button>
+                      </div>
                     </div>
 
                     {/* Timeline Floors List */}
@@ -2481,12 +2606,30 @@ const QuotationFormPage = () => {
                         floorOptions={floors}
                         areaOptions={areas}
                       />
-                      <div className="relative pl-3.5 sm:pl-6 border-l-2 border-slate-200 dark:border-slate-800 space-y-4 sm:space-y-6">
+                      <Droppable droppableId={`floors-${serviceIndex}`} type="floor">
+                        {(floorProvided) => (
+                      <div
+                        ref={floorProvided.innerRef}
+                        {...floorProvided.droppableProps}
+                        className="relative pl-3.5 sm:pl-6 border-l-2 border-slate-200 dark:border-slate-800 space-y-4 sm:space-y-6"
+                      >
                         {srv.floors.map((floor, floorIndex) => (
+                          <Draggable
+                            key={floor._uid || `flr-${serviceIndex}-${floorIndex}`}
+                            draggableId={floor._uid || `flr-${serviceIndex}-${floorIndex}`}
+                            index={floorIndex}
+                          >
+                            {(flrDragProvided, flrDragSnapshot) => (
                           <div
-                            key={floor._uid || floorIndex}
+                            ref={flrDragProvided.innerRef}
+                            {...flrDragProvided.draggableProps}
+                            style={flrDragProvided.draggableProps.style}
                             id={`quotation-floor-${serviceIndex}-${floorIndex}`}
-                            className="relative space-y-4 scroll-mt-20 transition-all duration-300"
+                            className={`relative space-y-4 rounded-lg scroll-mt-20 transition-all duration-150 ${
+                              flrDragSnapshot.isDragging
+                                ? "p-3 bg-white dark:bg-slate-900 shadow-xl ring-2 ring-blue-500/50 z-40 opacity-95"
+                                : ""
+                            }`}
                           >
                           {/* Bullet for Floor */}
                           <div className="absolute -left-[22px] sm:-left-[31px] top-1.5 w-4 h-4 sm:w-4.5 sm:h-4.5 rounded-full border-4 border-white dark:border-slate-900 bg-blue-600 flex items-center justify-center">
@@ -2539,17 +2682,26 @@ const QuotationFormPage = () => {
                               </div>
                             </div>
 
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              onClick={() =>
-                                removeFloor(serviceIndex, floorIndex)
-                              }
-                              className="text-red-500 hover:text-red-700 h-7 w-7 hover:bg-red-50 dark:hover:bg-red-950/20 shrink-0"
-                            >
-                              <Trash2 size={14} />
-                            </Button>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <div
+                                {...flrDragProvided.dragHandleProps}
+                                className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-grab active:cursor-grabbing rounded hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors"
+                                title="Drag to reorder Floor"
+                              >
+                                <GripVertical size={16} />
+                              </div>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                onClick={() =>
+                                  removeFloor(serviceIndex, floorIndex)
+                                }
+                                className="text-red-500 hover:text-red-700 h-7 w-7 hover:bg-red-50 dark:hover:bg-red-950/20 shrink-0"
+                              >
+                                <Trash2 size={14} />
+                              </Button>
+                            </div>
                           </div>
 
                           {/* Timeline Areas List */}
@@ -2569,12 +2721,30 @@ const QuotationFormPage = () => {
                               allFloors={srv.floors}
                               floorOptions={floors}
                             />
-                            <div className="relative pl-3.5 sm:pl-6 border-l-2 border-dashed border-slate-200 dark:border-slate-800 space-y-4 sm:space-y-6">
+                            <Droppable droppableId={`areas-${serviceIndex}-${floorIndex}`} type="area">
+                              {(areaProvided) => (
+                            <div
+                              ref={areaProvided.innerRef}
+                              {...areaProvided.droppableProps}
+                              className="relative pl-3.5 sm:pl-6 border-l-2 border-dashed border-slate-200 dark:border-slate-800 space-y-4 sm:space-y-6"
+                            >
                               {floor.areas.map((area, areaIndex) => (
+                                <Draggable
+                                  key={area._uid || `area-${serviceIndex}-${floorIndex}-${areaIndex}`}
+                                  draggableId={area._uid || `area-${serviceIndex}-${floorIndex}-${areaIndex}`}
+                                  index={areaIndex}
+                                >
+                                  {(areaDragProvided, areaDragSnapshot) => (
                                 <div
-                                  key={area._uid || areaIndex}
+                                  ref={areaDragProvided.innerRef}
+                                  {...areaDragProvided.draggableProps}
+                                  style={areaDragProvided.draggableProps.style}
                                   id={`quotation-area-${serviceIndex}-${floorIndex}-${areaIndex}`}
-                                  className="relative space-y-3 pt-1 scroll-mt-20 transition-all duration-300"
+                                  className={`relative space-y-3 pt-1 rounded-lg scroll-mt-20 transition-all duration-150 ${
+                                    areaDragSnapshot.isDragging
+                                      ? "p-2 bg-white dark:bg-slate-900 shadow-xl ring-2 ring-amber-500/50 z-30 opacity-95"
+                                      : ""
+                                  }`}
                                 >
                                 {/* Bullet for Area */}
                                 <div className="absolute -left-[22px] sm:-left-[31px] top-3 sm:top-3.5 w-4 h-4 sm:w-4.5 sm:h-4.5 rounded-full border-4 border-white dark:border-slate-900 bg-amber-600 flex items-center justify-center">
@@ -2627,21 +2797,30 @@ const QuotationFormPage = () => {
                                     </div>
                                   </div>
 
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon"
-                                    onClick={() =>
-                                      removeArea(
-                                        serviceIndex,
-                                        floorIndex,
-                                        areaIndex,
-                                      )
-                                    }
-                                    className="text-red-500 hover:text-red-700 h-7 w-7 hover:bg-red-50 dark:hover:bg-red-950/20 shrink-0"
-                                  >
-                                    <Trash2 size={14} />
-                                  </Button>
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    <div
+                                      {...areaDragProvided.dragHandleProps}
+                                      className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-grab active:cursor-grabbing rounded hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors"
+                                      title="Drag to reorder Area"
+                                    >
+                                      <GripVertical size={16} />
+                                    </div>
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      onClick={() =>
+                                        removeArea(
+                                          serviceIndex,
+                                          floorIndex,
+                                          areaIndex,
+                                        )
+                                      }
+                                      className="text-red-500 hover:text-red-700 h-7 w-7 hover:bg-red-50 dark:hover:bg-red-950/20 shrink-0"
+                                    >
+                                      <Trash2 size={14} />
+                                    </Button>
+                                  </div>
                                 </div>
 
                                 {/* Products Block */}
@@ -2658,15 +2837,36 @@ const QuotationFormPage = () => {
                                     <div className="col-span-1 pl-2">Amount</div>
                                   </div>
 
+                                  <Droppable
+                                    droppableId={`products-${serviceIndex}-${floorIndex}-${areaIndex}`}
+                                    type="product"
+                                  >
+                                    {(prodDroppableProvided) => (
+                                      <div
+                                        ref={prodDroppableProvided.innerRef}
+                                        {...prodDroppableProvided.droppableProps}
+                                      >
                                   {area.products.map((prod, prodIndex) => {
                                     const rowAmount =
                                       (Number(prod.price) || 0) *
                                       (Number(prod.quantity) || 0);
 
                                     return (
+                                      <Draggable
+                                        key={prod._uid || `prod-${serviceIndex}-${floorIndex}-${areaIndex}-${prodIndex}`}
+                                        draggableId={prod._uid || `prod-${serviceIndex}-${floorIndex}-${areaIndex}-${prodIndex}`}
+                                        index={prodIndex}
+                                      >
+                                        {(prodDragProvided, prodDragSnapshot) => (
                                       <div
-                                        key={prod._uid || prodIndex}
-                                        className="grid grid-cols-1 md:grid-cols-6 gap-2 md:gap-3 items-center border-b dark:border-slate-800/60 pb-2 mb-2 last:border-0 last:pb-0 last:mb-0"
+                                        ref={prodDragProvided.innerRef}
+                                        {...prodDragProvided.draggableProps}
+                                        style={prodDragProvided.draggableProps.style}
+                                        className={`grid grid-cols-1 md:grid-cols-6 gap-2 md:gap-3 items-center border-b dark:border-slate-800/60 pb-2 mb-2 last:border-0 last:pb-0 last:mb-0 rounded p-1 transition-all duration-150 ${
+                                          prodDragSnapshot.isDragging
+                                            ? "bg-white dark:bg-slate-900 shadow-xl ring-2 ring-primary/50 z-20 opacity-95"
+                                            : "bg-transparent"
+                                        }`}
                                       >
                                         {/* Product select */}
                                         <div
@@ -2812,6 +3012,13 @@ const QuotationFormPage = () => {
                                                   })}
                                                 />
                                               )}
+                                              <div
+                                                {...prodDragProvided.dragHandleProps}
+                                                className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-grab active:cursor-grabbing rounded hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                                                title="Drag to reorder Product"
+                                              >
+                                                <GripVertical size={16} />
+                                              </div>
                                               <Button
                                                 type="button"
                                                 variant="ghost"
@@ -2852,8 +3059,14 @@ const QuotationFormPage = () => {
                                           />
                                         </div>
                                       </div>
+                                        )}
+                                      </Draggable>
                                     );
                                   })}
+                                      {prodDroppableProvided.placeholder}
+                                      </div>
+                                    )}
+                                  </Droppable>
 
                                   {/* Add Product Link */}
                                   <button
@@ -2870,8 +3083,12 @@ const QuotationFormPage = () => {
                                     + Add Product
                                   </button>
                                 </div>
-                              </div>
-                            ))}
+                                </div>
+                                  )}
+                                </Draggable>
+                              ))}
+
+                              {areaProvided.placeholder}
 
                             {/* Add Area Button */}
                             <button
@@ -2881,10 +3098,16 @@ const QuotationFormPage = () => {
                             >
                               <Plus size={12} /> Add Area
                             </button>
+                            </div>
+                            )}
+                          </Droppable>
                           </div>
                         </div>
-                        </div>
+                          )}
+                        </Draggable>
                       ))}
+
+                      {floorProvided.placeholder}
 
                       {/* Add Floor Button */}
                       <button
@@ -2904,12 +3127,20 @@ const QuotationFormPage = () => {
                           ₹{calculateServiceTotal(srv).toLocaleString("en-IN")}
                         </div>
                       </div>
+                      </div>
+                      )}
+                      </Droppable>
                     </div>
-                  </div>
-                  </div>
-                ))}
+                    </div>
+                      )}
+                    </Draggable>
+                  ))}
+                  {provided.placeholder}
                 </div>
               </div>
+                  )}
+                </Droppable>
+              </DragDropContext>
 
                 {/* Add Service Button */}
                 <button
