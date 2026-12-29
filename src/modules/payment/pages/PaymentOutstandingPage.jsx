@@ -5,6 +5,13 @@ import PageHeader from "@/components/common/page-header";
 import ApiErrorPage from "@/components/api-error/api-error";
 import { Button } from "@/components/ui/button";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -20,6 +27,7 @@ import {
 import { extractPaymentList } from "../api/paymentApi";
 import { usePaymentOutstandingQuery } from "../hooks/usePayment";
 import { createStyledOutstandingWorkbook } from "../utils/outstanding-xlsx";
+import { formatPaymentDate } from "../utils/payment-formatters";
 
 const PAGE_SIZE = 50;
 
@@ -63,6 +71,7 @@ const PaymentOutstandingPage = () => {
   const [searchTerm, setSearchTerm] = usePersistedSearch();
   const [buyerFilter, setBuyerFilter] = useState("all");
   const [balanceFilter, setBalanceFilter] = useState("all");
+  const [selectedBuyer, setSelectedBuyer] = useState(null);
 
   const {
     data: responseData,
@@ -143,9 +152,13 @@ const PaymentOutstandingPage = () => {
               {getInitials(row.buyer_name)}
             </span>
             <div className="min-w-0">
-              <p className="truncate text-sm font-semibold text-foreground">
+              <button
+                type="button"
+                onClick={() => setSelectedBuyer(row)}
+                className="truncate block max-w-full text-left text-sm font-semibold text-primary hover:underline cursor-pointer"
+              >
                 {row.buyer_name || "—"}
-              </p>
+              </button>
               <span className="inline-flex items-center mt-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-sky-50 text-sky-700 border border-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-900">
                 {row.total_projects ?? 0} Projects
               </span>
@@ -232,9 +245,13 @@ const PaymentOutstandingPage = () => {
           <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[11px] font-semibold text-primary border border-primary/20">
             {getInitials(row.original.buyer_name)}
           </span>
-          <span className="font-medium truncate">
+          <button
+            type="button"
+            onClick={() => setSelectedBuyer(row.original)}
+            className="font-medium text-primary hover:underline truncate text-left cursor-pointer"
+          >
             {row.original.buyer_name || "-"}
-          </span>
+          </button>
         </div>
       ),
     },
@@ -384,6 +401,125 @@ const PaymentOutstandingPage = () => {
         totalRecords={total}
         onPageChange={setPage}
       />
+
+      <Dialog
+        open={Boolean(selectedBuyer)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedBuyer(null);
+        }}
+      >
+        <DialogContent className="w-[95vw] sm:max-w-4xl h-[560px] max-h-[85vh] flex flex-col overflow-hidden">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2.5">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary border border-primary/20">
+                {getInitials(selectedBuyer?.buyer_name)}
+              </span>
+              <span className="truncate">
+                {selectedBuyer?.buyer_name || "Buyer"} — Payment Details
+              </span>
+            </DialogTitle>
+            <DialogDescription className="flex flex-wrap items-center gap-2 pt-1">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-sky-50 text-sky-700 border border-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-900">
+                {selectedBuyer?.total_projects ?? 0} Projects
+              </span>
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold bg-muted text-foreground border border-border tabular-nums">
+                Total: {formatInr(selectedBuyer?.total_amount)}
+              </span>
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900 tabular-nums">
+                Received: {formatInr(selectedBuyer?.total_received)}
+              </span>
+              <span
+                className={`inline-flex items-center px-2 py-0.5 rounded-md border text-xs font-semibold tabular-nums ${getBalancePillClass(
+                  Number(selectedBuyer?.balance || 0)
+                )}`}
+              >
+                Balance: {formatInr(selectedBuyer?.balance)}
+              </span>
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="mt-2 flex-1 min-h-0 overflow-auto rounded-lg border border-border">
+            {Array.isArray(selectedBuyer?.payments) &&
+            selectedBuyer.payments.length > 0 ? (
+              <table className="w-full text-sm text-left border-collapse">
+                <thead className="bg-muted text-xs uppercase text-muted-foreground sticky top-0 z-10">
+                  <tr className="border-b border-border">
+                    <th className="px-3 py-2.5 font-semibold w-12">Sl</th>
+                    <th className="px-3 py-2.5 font-semibold whitespace-nowrap">
+                      Quotation Ref
+                    </th>
+                    <th className="px-3 py-2.5 font-semibold whitespace-nowrap">
+                      Date
+                    </th>
+                    <th className="px-3 py-2.5 font-semibold whitespace-nowrap">
+                      Type
+                    </th>
+                    <th className="px-3 py-2.5 font-semibold text-right whitespace-nowrap">
+                      Amount (₹)
+                    </th>
+                    <th className="px-3 py-2.5 font-semibold">Reference</th>
+                    <th className="px-3 py-2.5 font-semibold">Remarks</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {selectedBuyer.payments.map((payment, idx) => (
+                    <tr
+                      key={payment.payment_id ?? idx}
+                      className="hover:bg-muted/30"
+                    >
+                      <td className="px-3 py-2.5 text-muted-foreground tabular-nums">
+                        {idx + 1}
+                      </td>
+                      <td className="px-3 py-2.5 font-medium whitespace-nowrap">
+                        {payment.quotation_ref || "—"}
+                      </td>
+                      <td className="px-3 py-2.5 whitespace-nowrap tabular-nums">
+                        {formatPaymentDate(payment.payment_date)}
+                      </td>
+                      <td className="px-3 py-2.5 whitespace-nowrap">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                          {payment.payment_type || "—"}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-semibold tabular-nums whitespace-nowrap text-emerald-700 dark:text-emerald-300">
+                        {formatInr(payment.payment_amount)}
+                      </td>
+                      <td className="px-3 py-2.5 text-muted-foreground">
+                        {payment.payment_reference || "—"}
+                      </td>
+                      <td className="px-3 py-2.5 text-muted-foreground">
+                        {payment.payment_remarks || "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : (
+              <div className="py-10 text-center text-sm text-muted-foreground">
+                No payment details available for this buyer.
+              </div>
+            )}
+          </div>
+
+          {Array.isArray(selectedBuyer?.payments) &&
+            selectedBuyer.payments.length > 0 && (
+              <div className="mt-2 flex items-center justify-between rounded-lg border border-border bg-muted/60 px-4 py-2.5 text-sm">
+                <span className="font-medium text-muted-foreground">
+                  Total Amount ({selectedBuyer.payments.length}{" "}
+                  {selectedBuyer.payments.length === 1 ? "payment" : "payments"})
+                </span>
+                <span className="font-bold tabular-nums text-emerald-700 dark:text-emerald-300">
+                  {formatInr(
+                    selectedBuyer.payments.reduce(
+                      (sum, p) => sum + Number(p?.payment_amount || 0),
+                      0
+                    )
+                  )}
+                </span>
+              </div>
+            )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };
