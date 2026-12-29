@@ -144,9 +144,13 @@ export function ProductQuickAddDialog({
     setErrors((p) => ({ ...p, [k]: "" }));
   };
 
-  const handleSaveBrand = async () => {
-    if (!newBrand.trim() || !onAddBrand) return;
-    const id = await onAddBrand(newBrand.trim());
+  const handleSaveBrand = async (typed) => {
+    if (brandSaving || !onAddBrand) return;
+    const name = typed.trim();
+    setNewBrand(name);
+    setShowBrandAdd(true);
+    if (!name) return;
+    const id = await onAddBrand(name);
     if (id) {
       set("brand_id", id);
       setNewBrand("");
@@ -156,6 +160,7 @@ export function ProductQuickAddDialog({
 
   const handleSave = (e) => {
     e?.preventDefault?.();
+    if (brandSaving) return;
     // Same as Product master: only price-if-present is validated.
     const errs = {};
     if (form.product_price && (isNaN(Number(form.product_price)) || Number(form.product_price) <= 0))
@@ -232,41 +237,48 @@ export function ProductQuickAddDialog({
               <Label>Brand</Label>
               <button
                 type="button"
+                disabled={brandSaving}
                 onClick={() => setShowBrandAdd((v) => !v)}
                 className="text-xs font-semibold text-blue-600 hover:text-blue-800 hover:underline flex items-center gap-0.5"
               >
-                <Plus className="w-3.5 h-3.5" /> New Brand
+                {showBrandAdd ? "Cancel new brand" : <><Plus className="w-3.5 h-3.5" /> New Brand</>}
               </button>
             </div>
-            <SelectWithAdd
-              value={form.brand_id}
-              onChange={(o) => set("brand_id", o ? o.value : "")}
-              options={brands.map((b) => ({
-                value: b.id?.toString(),
-                label: b.brand_name,
-              }))}
-              placeholder="Select Brand"
-              addLabel="Add New Brand"
-              renderAddLabel={(t) => (t?.trim() ? `Add "${t.trim()}" as New Brand` : "Add New Brand")}
-              onAdd={(typed) => {
-                setNewBrand((typed || "").trim());
-                setShowBrandAdd(true);
-              }}
-            />
-            {errors.brand_id && <p className="text-xs text-red-500">{errors.brand_id}</p>}
-            {showBrandAdd && (
+            {showBrandAdd ? (
               <div className="flex gap-2">
                 <Input
+                  autoFocus
+                  readOnly={brandSaving}
                   value={newBrand}
                   onChange={(e) => setNewBrand(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      handleSaveBrand(newBrand);
+                    }
+                  }}
                   placeholder="New brand name"
                   className="h-9"
                 />
-                <Button type="button" size="sm" className="h-9 shrink-0" onClick={handleSaveBrand} disabled={brandSaving || !newBrand.trim()}>
+                <Button type="button" aria-label="Add brand" size="sm" className="h-9 shrink-0" onClick={() => handleSaveBrand(newBrand)} disabled={brandSaving || !newBrand.trim()}>
                   {brandSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
                 </Button>
               </div>
+            ) : (
+              <SelectWithAdd
+                value={form.brand_id}
+                onChange={(o) => set("brand_id", o ? o.value : "")}
+                options={brands.map((b) => ({
+                  value: b.id?.toString(),
+                  label: b.brand_name,
+                }))}
+                placeholder="Select Brand"
+                addLabel="Add New Brand"
+                renderAddLabel={(t) => (t?.trim() ? `Add "${t.trim()}" as New Brand` : "Add New Brand")}
+                onAdd={handleSaveBrand}
+              />
             )}
+            {errors.brand_id && <p className="text-xs text-red-500">{errors.brand_id}</p>}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -322,7 +334,7 @@ export function ProductQuickAddDialog({
             <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
               Cancel
             </Button>
-            <Button type="submit" disabled={saving}>
+            <Button type="submit" disabled={saving || brandSaving}>
               {saving ? (
                 <>
                   <Loader2 className="w-4 h-4 mr-2 animate-spin" /> Saving...

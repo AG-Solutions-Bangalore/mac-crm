@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import RedStar from "@/components/RedStar";
 import {
   Select,
   SelectContent,
@@ -166,6 +167,10 @@ const ProjectListPage = () => {
 
   const updateStartDateMutation = useUpdateProjectStartDateMutation();
   const updateFinishDateMutation = useUpdateProjectFinishDateMutation();
+  const isSavingDate =
+    updateStartDateMutation.isPending || updateFinishDateMutation.isPending;
+  const canSaveDate =
+    !!selectedProject && !isSavingDate && moment(dateValue, "YYYY-MM-DD", true).isValid();
 
   const {
     data: responseData,
@@ -254,7 +259,7 @@ const ProjectListPage = () => {
   };
 
   const handleSaveDate = async () => {
-    if (!selectedProject) return;
+    if (!canSaveDate) return;
     try {
       if (dateField === "start") {
         await updateStartDateMutation.mutateAsync({
@@ -269,14 +274,12 @@ const ProjectListPage = () => {
         });
         toast.success("Finish work date updated successfully");
       }
+      setDateDialogOpen(false);
+      setSelectedProject(null);
     } catch (error) {
       toast.error(
         error?.response?.data?.message || error.message || "Failed to update date"
       );
-    } finally {
-      setDateDialogOpen(false);
-      setSelectedProject(null);
-      refetch();
     }
   };
 
@@ -371,7 +374,7 @@ const ProjectListPage = () => {
         >
           <IndianRupee className="h-4 w-4 shrink-0" />
         </Button>
-        {isPending && (
+        {(isPending || isOngoing) && (
           <Button
             size="icon"
             variant="outline"
@@ -788,11 +791,15 @@ const ProjectListPage = () => {
           </DialogHeader>
           <div className="space-y-4 py-4">
             <div className="space-y-2">
-              <Label>
+              <Label htmlFor="project-date">
                 {dateField === "start" ? "Start Date" : "Finish Work Date"}
+                <RedStar />
               </Label>
               <Input
+                id="project-date"
                 type="date"
+                required
+                readOnly={isSavingDate}
                 value={dateValue}
                 onChange={(e) => setDateValue(e.target.value)}
               />
@@ -805,13 +812,7 @@ const ProjectListPage = () => {
             >
               Cancel
             </Button>
-            <Button
-              onClick={handleSaveDate}
-              disabled={
-                updateStartDateMutation.isPending ||
-                updateFinishDateMutation.isPending
-              }
-            >
+            <Button onClick={handleSaveDate} disabled={!canSaveDate}>
               Save Date
             </Button>
           </DialogFooter>

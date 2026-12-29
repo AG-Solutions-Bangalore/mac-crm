@@ -161,7 +161,7 @@ const SubtitleOption = (props) => {
   );
 };
 
-// Footer "second line" — hamesha dikhega. onMouseDown + preventDefault taaki select blur na ho.
+// Keep the footer mounted until click. React Select treats taps outside MenuList as blur.
 const AddMenu = (props) => {
   const { showAddButton, addLabel, renderAddLabel, onAdd } = props.selectProps || {};
   const typed = props.selectProps?.inputValue || "";
@@ -178,11 +178,12 @@ const AddMenu = (props) => {
       <div className="sticky bottom-0 p-1.5 border-t bg-[var(--surface)] dark:border-slate-800">
         <button
           type="button"
+          onTouchEnd={(e) => e.stopPropagation()}
           onMouseDown={(e) => {
             e.preventDefault();
             e.stopPropagation();
-            onAdd?.(typed);
           }}
+          onClick={() => onAdd?.(typed)}
           className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-md text-sm font-semibold overflow-hidden text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800 dark:hover:bg-blue-950/60 transition-colors"
         >
           <Plus size={15} strokeWidth={2.5} className="shrink-0" />
