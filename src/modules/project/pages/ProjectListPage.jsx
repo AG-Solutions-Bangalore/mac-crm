@@ -374,7 +374,7 @@ const ProjectListPage = () => {
         >
           <IndianRupee className="h-4 w-4 shrink-0" />
         </Button>
-        {isPending && (
+        {(isPending || isOngoing) && (
           <Button
             size="icon"
             variant="outline"
