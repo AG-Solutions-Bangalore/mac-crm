@@ -22,6 +22,7 @@ export const productApi = {
     formData.append("product_name", data.product_name);
     formData.append("product_warranty", data.product_warranty);
     formData.append("product_price", data.product_price);
+    formData.append("product_purchase_price", data.product_purchase_price ?? "");
     formData.append("product_status", data.product_status || "Active");
     if (data.product_image instanceof File) {
       formData.append("product_image", data.product_image);
@@ -47,6 +48,7 @@ export const productApi = {
       formData.append("product_name", data.product_name);
       formData.append("product_warranty", data.product_warranty);
       formData.append("product_price", data.product_price);
+      formData.append("product_purchase_price", data.product_purchase_price ?? "");
       formData.append("product_status", data.product_status);
       formData.append("product_image", data.product_image);
       if (data.removeImage) {
@@ -68,6 +70,7 @@ export const productApi = {
       product_name: data.product_name,
       product_warranty: data.product_warranty,
       product_price: data.product_price,
+      product_purchase_price: data.product_purchase_price,
       product_status: data.product_status,
       ...(data.removeImage ? { remove_image: 1 } : {}),
     };
