@@ -18,6 +18,11 @@ import { useActiveBrandsQuery } from "../../brand/hooks/useBrand";
 import MemoizedSelect from "@/components/common/memoized-select";
 import { resetPersistedPage } from "@/hooks/usePersistedPage";
 
+const priceFields = [
+  { name: "product_price", label: "Sales Price", placeholder: "Enter Sales Price (e.g. 14200)" },
+  { name: "product_purchase_price", label: "Purchase Price", placeholder: "Enter Purchase Price", step: "any" },
+];
+
 const ProductFormPage = () => {
   const { id } = useParams();
   const isEdit = Boolean(id);
@@ -31,6 +36,7 @@ const ProductFormPage = () => {
     product_name: "",
     product_warranty: "",
     product_price: "",
+    product_purchase_price: "",
     product_status: "Active",
   });
 
@@ -63,6 +69,7 @@ const ProductFormPage = () => {
         product_name: data.product_name || "",
         product_warranty: data.product_warranty || "",
         product_price: data.product_price?.toString() || "",
+        product_purchase_price: data.product_purchase_price?.toString() ?? "",
         product_status: data.product_status || "Active",
       });
       const preview = resolveProductImageUrl(data, fetchedData?.image_url) || "";
@@ -95,8 +102,11 @@ const ProductFormPage = () => {
 
   const validateForm = () => {
     let newErrors = {};
-    if (formData.product_price && (isNaN(formData.product_price) || Number(formData.product_price) <= 0)) {
-      newErrors.product_price = "Price must be a valid positive number";
+    for (const { name, label } of priceFields) {
+      const value = formData[name];
+      if (value && (!Number.isFinite(Number(value)) || Number(value) <= 0)) {
+        newErrors[name] = `${label} must be a valid positive number`;
+      }
     }
 
     setErrors(newErrors);
@@ -307,24 +317,27 @@ const ProductFormPage = () => {
                 )}
               </div>
 
-              {/* Product Price */}
-              <div className="space-y-2">
-                <Label>Price (₹)</Label>
-                <div className="relative">
-                  <IndianRupee className="absolute left-3 top-2.5 h-4 w-4 text-gray-500" />
-                  <Input
-                    name="product_price"
-                    type="number"
-                    value={formData.product_price}
-                    onChange={handleInputChange}
-                    className={`${errorBorder("product_price")} pl-10`}
-                    placeholder="Enter Product Price (e.g. 14200)"
-                  />
+              {priceFields.map(({ name, label, placeholder, step }) => (
+                <div key={name} className="space-y-2">
+                  <Label htmlFor={name}>{label} (₹)</Label>
+                  <div className="relative">
+                    <IndianRupee className="absolute left-3 top-2.5 h-4 w-4 text-gray-500" />
+                    <Input
+                      id={name}
+                      name={name}
+                      type="number"
+                      step={step}
+                      value={formData[name]}
+                      onChange={handleInputChange}
+                      className={`${errorBorder(name)} pl-10`}
+                      placeholder={placeholder}
+                    />
+                  </div>
+                  {errors[name] && (
+                    <p className="text-red-500 text-xs">{errors[name]}</p>
+                  )}
                 </div>
-                {errors.product_price && (
-                  <p className="text-red-500 text-xs">{errors.product_price}</p>
-                )}
-              </div>
+              ))}
 
               {/* Product Image */}
               <div className="space-y-2 md:col-span-2">

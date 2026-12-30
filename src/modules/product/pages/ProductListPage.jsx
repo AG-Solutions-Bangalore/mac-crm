@@ -1,5 +1,6 @@
 import PageHeader from "@/components/common/page-header";
 import React, { useState, useMemo } from "react";
+import { useSelector } from "react-redux";
 import { useNavigate } from "react-router-dom";
 import { usePersistedPage } from "@/hooks/usePersistedPage";
 import { usePersistedSearch } from "@/hooks/usePersistedSearch";
@@ -25,6 +26,7 @@ import { resolveProductImageUrl } from "@/utils/productImageUtils";
 
 const ProductListPage = () => {
   const navigate = useNavigate();
+  const userType = useSelector((state) => Number(state.auth.user?.user_type));
   const [page, setPage] = usePersistedPage();
   const [searchTerm, setSearchTerm] = usePersistedSearch();
   const [statusFilter, setStatusFilter] = useState("all");
@@ -96,13 +98,23 @@ const ProductListPage = () => {
       accessorKey: "brand_name",
     },
     {
-      header: "Price (₹)",
+      header: "Sales Price (₹)",
       accessorKey: "product_price",
       cell: ({ row }) => {
         const val = row.original.product_price;
         return val ? `₹${Number(val).toLocaleString("en-IN")}` : "-";
       },
     },
+    ...(userType === 2 || userType === 3
+      ? [{
+          header: "Purchase Price (₹)",
+          accessorKey: "product_purchase_price",
+          cell: ({ row }) => {
+            const price = row.original.product_purchase_price;
+            return price == null || price === "" ? "-" : `₹${Number(price).toLocaleString("en-IN")}`;
+          },
+        }]
+      : []),
     {
       header: "Warranty",
       accessorKey: "product_warranty",
