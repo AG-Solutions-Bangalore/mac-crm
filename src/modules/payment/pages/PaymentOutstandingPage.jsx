@@ -26,6 +26,12 @@ import {
 } from "@/app/reports/quotation-xlsx";
 import { extractPaymentList } from "../api/paymentApi";
 import { usePaymentOutstandingQuery } from "../hooks/usePayment";
+import {
+  getProjectStatus,
+  isCancelProjectStatus,
+  normalizeProjectStatus,
+} from "@/modules/project/api/projectApi";
+import { useAllProjectsQuery } from "@/modules/project/hooks/useProject";
 import { createStyledOutstandingWorkbook } from "../utils/outstanding-xlsx";
 import { formatPaymentDate } from "../utils/payment-formatters";
 
@@ -52,6 +58,104 @@ const getBalancePillClass = (value) =>
   value < 0
     ? "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-900"
     : "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-900";
+
+const getProjectRef = (project) =>
+  String(
+    project?.quotation_ref || project?.quotation_no || project?.project_no || ""
+  ).trim();
+
+const getProjectAmount = (project) => {
+  const raw =
+    project?.project_amount !== undefined &&
+    project?.project_amount !== null &&
+    project?.project_amount !== ""
+      ? project.project_amount
+      : project?.quotation_amount;
+  if (raw === undefined || raw === null || raw === "") return null;
+  const num = Number(raw);
+  return Number.isFinite(num) ? num : null;
+};
+
+const getProjectBuyerId = (project) =>
+  project?.project_buyer_id ??
+  project?.quotation_buyer_id ??
+  project?.buyer_id ??
+  null;
+
+const buildProjectSummary = (buyer, projectRows) => {
+  if (!buyer) return [];
+
+  const buyerIdStr =
+    buyer.buyer_id !== undefined && buyer.buyer_id !== null && buyer.buyer_id !== ""
+      ? String(buyer.buyer_id)
+      : null;
+
+  const projectsByRef = new Map();
+  const buyerProjects = [];
+
+  projectRows.forEach((project) => {
+    const ref = getProjectRef(project);
+    if (!ref) return;
+    const key = ref.toLowerCase();
+    const projectBuyerId = getProjectBuyerId(project);
+    const matchesBuyer =
+      buyerIdStr !== null &&
+      projectBuyerId !== null &&
+      projectBuyerId !== "" &&
+      String(projectBuyerId) === buyerIdStr;
+
+    if (matchesBuyer) {
+      buyerProjects.push({ ref, key, project });
+      projectsByRef.set(key, project);
+    } else if (!projectsByRef.has(key) && (projectBuyerId === null || projectBuyerId === "")) {
+      projectsByRef.set(key, project);
+    }
+  });
+
+  const summaryMap = new Map();
+  const payments = Array.isArray(buyer.payments) ? buyer.payments : [];
+
+  payments.forEach((payment) => {
+    const rawRef = String(payment?.quotation_ref || "").trim();
+    const key = rawRef ? rawRef.toLowerCase() : "__unassigned__";
+    const amount = Number(payment?.payment_amount || 0);
+
+    if (!summaryMap.has(key)) {
+      const matchedProject = rawRef ? projectsByRef.get(key) : null;
+      summaryMap.set(key, {
+        key,
+        quotationRef: rawRef || "—",
+        paymentCount: 0,
+        received: 0,
+        totalAmount: matchedProject ? getProjectAmount(matchedProject) : null,
+      });
+    }
+
+    const entry = summaryMap.get(key);
+    entry.paymentCount += 1;
+    entry.received += amount;
+  });
+
+  buyerProjects.forEach(({ ref, key, project }) => {
+    if (summaryMap.has(key)) return;
+    if (isCancelProjectStatus(normalizeProjectStatus(getProjectStatus(project)))) {
+      return;
+    }
+    summaryMap.set(key, {
+      key,
+      quotationRef: ref,
+      paymentCount: 0,
+      received: 0,
+      totalAmount: getProjectAmount(project),
+    });
+  });
+
+  return Array.from(summaryMap.values()).map((entry) => ({
+    ...entry,
+    balance:
+      entry.totalAmount !== null ? entry.totalAmount - entry.received : null,
+  }));
+};
 
 const matchesSearch = (item, term) => {
   const q = String(term || "").trim().toLowerCase();
@@ -80,6 +184,50 @@ const PaymentOutstandingPage = () => {
     isError,
     refetch,
   } = usePaymentOutstandingQuery();
+
+  const {
+    data: projectsResponse,
+    isLoading: isProjectsLoading,
+    isError: isProjectsError,
+  } = useAllProjectsQuery("all", Boolean(selectedBuyer));
+
+  const projectRows = useMemo(
+    () => extractPaymentList(projectsResponse),
+    [projectsResponse]
+  );
+
+  const projectSummary = useMemo(
+    () => buildProjectSummary(selectedBuyer, projectRows),
+    [selectedBuyer, projectRows]
+  );
+
+  const hasMissingProjectTotal =
+    !isProjectsLoading &&
+    !isProjectsError &&
+    projectSummary.some((item) => item.totalAmount === null);
+
+  const hasProjectTotalMismatch = useMemo(() => {
+    if (
+      !selectedBuyer ||
+      isProjectsLoading ||
+      isProjectsError ||
+      projectSummary.length === 0 ||
+      hasMissingProjectTotal
+    ) {
+      return false;
+    }
+    const sum = projectSummary.reduce(
+      (acc, item) => acc + Number(item.totalAmount || 0),
+      0
+    );
+    return Math.abs(sum - Number(selectedBuyer.total_amount || 0)) > 0.01;
+  }, [
+    selectedBuyer,
+    isProjectsLoading,
+    isProjectsError,
+    projectSummary,
+    hasMissingProjectTotal,
+  ]);
 
   const rawRows = useMemo(
     () => extractPaymentList(responseData),
@@ -408,7 +556,7 @@ const PaymentOutstandingPage = () => {
           if (!open) setSelectedBuyer(null);
         }}
       >
-        <DialogContent className="w-[95vw] sm:max-w-4xl h-[560px] max-h-[85vh] flex flex-col overflow-hidden">
+        <DialogContent className="w-[95vw] sm:max-w-4xl max-h-[88vh] flex flex-col overflow-hidden">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2.5">
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary border border-primary/20">
@@ -438,27 +586,126 @@ const PaymentOutstandingPage = () => {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="mt-2 flex-1 min-h-0 overflow-auto rounded-lg border border-border">
+          {projectSummary.length > 0 && (
+            <div className="mt-2 shrink-0 space-y-1.5">
+              <div
+                tabIndex={0}
+                role="region"
+                aria-labelledby="project-summary-caption"
+                className="max-h-44 overflow-auto rounded-lg border border-border"
+              >
+                <table className="w-full text-sm text-left border-collapse">
+                  <caption
+                    id="project-summary-caption"
+                    className="sr-only"
+                  >
+                    Project-wise total amount, received amount, and balance
+                  </caption>
+                  <thead className="bg-muted text-xs uppercase text-muted-foreground sticky top-0 z-10">
+                    <tr className="border-b border-border">
+                      <th scope="col" className="px-3 py-2 font-semibold whitespace-nowrap">
+                        Quotation Ref
+                      </th>
+                      <th scope="col" className="px-3 py-2 font-semibold text-center whitespace-nowrap">
+                        Payments
+                      </th>
+                      <th scope="col" className="px-3 py-2 font-semibold text-right whitespace-nowrap">
+                        Total Amount (₹)
+                      </th>
+                      <th scope="col" className="px-3 py-2 font-semibold text-right whitespace-nowrap">
+                        Received (₹)
+                      </th>
+                      <th scope="col" className="px-3 py-2 font-semibold text-right whitespace-nowrap">
+                        Balance (₹)
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {projectSummary.map((proj) => (
+                      <tr key={proj.key} className="hover:bg-muted/30">
+                        <th
+                          scope="row"
+                          className="px-3 py-2 font-medium whitespace-nowrap text-foreground"
+                        >
+                          {proj.quotationRef}
+                        </th>
+                        <td className="px-3 py-2 text-center tabular-nums text-muted-foreground">
+                          {proj.paymentCount}
+                        </td>
+                        <td className="px-3 py-2 text-right font-semibold tabular-nums whitespace-nowrap text-foreground">
+                          {isProjectsLoading && proj.totalAmount === null
+                            ? "Loading..."
+                            : proj.totalAmount !== null
+                              ? formatInr(proj.totalAmount)
+                              : "—"}
+                        </td>
+                        <td className="px-3 py-2 text-right font-semibold tabular-nums whitespace-nowrap text-emerald-700 dark:text-emerald-300">
+                          {formatInr(proj.received)}
+                        </td>
+                        <td className="px-3 py-2 text-right whitespace-nowrap">
+                          {isProjectsLoading && proj.balance === null ? (
+                            <span className="text-muted-foreground">Loading...</span>
+                          ) : proj.balance !== null ? (
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded-md border text-xs font-semibold tabular-nums ${getBalancePillClass(
+                                proj.balance
+                              )}`}
+                            >
+                              {formatInr(proj.balance)}
+                            </span>
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {isProjectsError && (
+                <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                  Could not load project totals from Projects API; showing received totals per quotation ref only.
+                </p>
+              )}
+              {!isProjectsError && hasMissingProjectTotal && (
+                <p className="text-[11px] text-muted-foreground">
+                  Total and balance are shown where the quotation ref matches a record in Projects.
+                </p>
+              )}
+              {!isProjectsError && hasProjectTotalMismatch && (
+                <p className="text-[11px] text-muted-foreground">
+                  Per-project totals come from Projects and differ from the buyer total returned by the outstanding API.
+                </p>
+              )}
+            </div>
+          )}
+
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label="Payment transactions"
+            className="mt-2 flex-auto min-h-0 overflow-auto rounded-lg border border-border"
+          >
             {Array.isArray(selectedBuyer?.payments) &&
             selectedBuyer.payments.length > 0 ? (
               <table className="w-full text-sm text-left border-collapse">
                 <thead className="bg-muted text-xs uppercase text-muted-foreground sticky top-0 z-10">
                   <tr className="border-b border-border">
-                    <th className="px-3 py-2.5 font-semibold w-12">Sl</th>
-                    <th className="px-3 py-2.5 font-semibold whitespace-nowrap">
+                    <th scope="col" className="px-3 py-2.5 font-semibold w-12">Sl</th>
+                    <th scope="col" className="px-3 py-2.5 font-semibold whitespace-nowrap">
                       Quotation Ref
                     </th>
-                    <th className="px-3 py-2.5 font-semibold whitespace-nowrap">
+                    <th scope="col" className="px-3 py-2.5 font-semibold whitespace-nowrap">
                       Date
                     </th>
-                    <th className="px-3 py-2.5 font-semibold whitespace-nowrap">
+                    <th scope="col" className="px-3 py-2.5 font-semibold whitespace-nowrap">
                       Type
                     </th>
-                    <th className="px-3 py-2.5 font-semibold text-right whitespace-nowrap">
+                    <th scope="col" className="px-3 py-2.5 font-semibold text-right whitespace-nowrap">
                       Amount (₹)
                     </th>
-                    <th className="px-3 py-2.5 font-semibold">Reference</th>
-                    <th className="px-3 py-2.5 font-semibold">Remarks</th>
+                    <th scope="col" className="px-3 py-2.5 font-semibold">Reference</th>
+                    <th scope="col" className="px-3 py-2.5 font-semibold">Remarks</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -503,9 +750,9 @@ const PaymentOutstandingPage = () => {
 
           {Array.isArray(selectedBuyer?.payments) &&
             selectedBuyer.payments.length > 0 && (
-              <div className="mt-2 flex items-center justify-between rounded-lg border border-border bg-muted/60 px-4 py-2.5 text-sm">
+              <div className="mt-2 shrink-0 flex items-center justify-between rounded-lg border border-border bg-muted/60 px-4 py-2.5 text-sm">
                 <span className="font-medium text-muted-foreground">
-                  Total Amount ({selectedBuyer.payments.length}{" "}
+                  Total Received ({selectedBuyer.payments.length}{" "}
                   {selectedBuyer.payments.length === 1 ? "payment" : "payments"})
                 </span>
                 <span className="font-bold tabular-nums text-emerald-700 dark:text-emerald-300">
